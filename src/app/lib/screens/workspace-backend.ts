@@ -22,7 +22,8 @@ import { ScreenDataError } from '@handoff/screens/types';
 
 const OWNER_DIRECTORIES: Record<DocumentOwnerKind, string> = { screen: 'screens' };
 
-const dataRoot = (): string => path.resolve(process.env.HANDOFF_WORKING_PATH ?? process.cwd(), 'handoff', 'data');
+const workingPath = (): string => path.resolve(process.env.HANDOFF_WORKING_PATH ?? process.cwd());
+const dataRoot = (): string => path.join(workingPath(), 'handoff', 'data');
 
 // Each part becomes a path segment, so a name with a separator or `..` must never reach `path.join`.
 const segment = (value: string, what: string): string => {
@@ -47,7 +48,7 @@ const readRecord = async (file: string, id: string): Promise<StoredRecord | null
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new ScreenDataError('invalid', `${path.relative(process.cwd(), file)} is not valid JSON. Fix or delete the file.`);
+    throw new ScreenDataError('invalid', `${path.relative(workingPath(), file)} is not valid JSON. Fix or delete the file.`);
   }
   const stat = await fs.stat(file);
   const hasEnvelope = parsed && typeof parsed === 'object' && 'data' in parsed;
@@ -89,7 +90,14 @@ export const workspaceCollectionsBackend: CollectionsBackend = {
       .filter((name) => name.endsWith('.json'))
       .map((name) => name.slice(0, -'.json'.length))
       .filter(isStorageName);
-    const records = (await Promise.all(ids.map((id) => readRecord(path.join(directory, `${id}.json`), id)))).filter(
+    // A broken file is reported and left out, so it does not hide the other documents.
+    const readListed = (id: string): Promise<StoredRecord | null> =>
+      readRecord(path.join(directory, `${id}.json`), id).catch((error) => {
+        if (!(error instanceof ScreenDataError && error.code === 'invalid')) throw error;
+        console.warn(`${error.message} It is left out of the list.`);
+        return null;
+      });
+    const records = (await Promise.all(ids.map(readListed))).filter(
       (record): record is StoredRecord => record !== null && matches(record.data, query.where)
     );
     return records

@@ -1288,7 +1288,13 @@ export type Note = DocumentOf<typeof notes>;
   collection hooks and stores.
 - To change a schema, bump `version` and add a `migrate` step for the new
   version, such as `migrate: { 2: (old) => ({ ...old, tags: [] }) }`. A
-  document upgrades when it is read and is written back.
+  document upgrades when it is read and is written back. The build stops when
+  a version from 2 up to `version` has no `migrate` step.
+- A read checks each document against the schema, so the data always matches
+  its type. A list leaves out a document that it cannot read, such as a file
+  that is not valid JSON, a document that does not upgrade, or a document that
+  does not match the schema. The server log names the document. A read of that
+  document by id returns the error.
 - A write carries the revision it builds on. A write over a newer revision is
   a conflict.
 - Queries support equality filters on top-level fields, a sort on
@@ -1315,6 +1321,8 @@ export type Note = DocumentOf<typeof notes>;
 | Assistant | `useAssistantContext(value)` |
 | UI | `ui.Button`, `ui.Dialog`, `ui.Card`, `ui.Grid`, `ui.SearchInput`, `ui.EmptyState`, `ui.Loading`, `ui.AddButton`, `ui.SortableList`, `ui.ListRow`, `ui.SegmentedControl`, `ui.Icon` and others |
 
+- `useCollection` fills the `useDocument` cache, so a `useDocument` for each
+  list row sends no extra request.
 - `useDocument` shows a change at once and saves it after a short pause.
   `status` is `loading`, `saved`, `dirty`, `saving`, `conflict`, `missing` or
   `error`. `ScreenLayout.Status document={doc}` shows it and offers the

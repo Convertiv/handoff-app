@@ -19,7 +19,7 @@ The docs app side of screens (see `src/screens/README.md` for the SDK and the bu
 | `manifest.ts` | The baked manifest: listed screens, routes, static-export availability. Client-safe. |
 | `sdk.ts` | What `handoff-app/screens` resolves to inside the app |
 | `client/context.tsx` | Screen context, `useScreenRoute`, `useSession`, `useAssistantContext` |
-| `client/data.ts` | Document and collection caches: optimistic updates, debounced saves, conflicts, remote changes |
+| `client/data.ts` | Document and collection caches: optimistic updates, debounced saves, conflicts, remote changes. A list fills the document caches of its rows |
 | `client/docs.ts` | Docs hooks: components, patterns, docs API reads, custom previews, assessments. Queries and record shapes come from `src/screens/catalog.ts` |
 | `client/api.ts` | The collection API client |
 | `client/chrome.ts` | `isScreenChrome` and the attribute that marks app regions drawn inside a screen |
