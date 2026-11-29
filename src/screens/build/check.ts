@@ -218,7 +218,7 @@ const readCollections = (exports: Record<string, unknown>, file: string, problem
     }
     problems.push(...schemaProblems(collection.schema, `collection "${collection.name}" schema`).map((problem) => `${where}: ${problem}`));
     for (let version = 2; version <= collection.version; version++) {
-      if (collection.migrate && typeof collection.migrate[version] !== 'function') {
+      if (typeof collection.migrate?.[version] !== 'function') {
         problems.push(
           `${where}: collection "${collection.name}" is at version ${collection.version} but has no migrate step for version ${version}.`
         );

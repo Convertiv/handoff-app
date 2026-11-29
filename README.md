@@ -1288,7 +1288,11 @@ export type Note = DocumentOf<typeof notes>;
   collection hooks and stores.
 - To change a schema, bump `version` and add a `migrate` step for the new
   version, such as `migrate: { 2: (old) => ({ ...old, tags: [] }) }`. A
-  document upgrades when it is read and is written back.
+  document upgrades when it is read and is written back. The build stops when
+  a version from 2 up to `version` has no `migrate` step.
+- A list leaves out a document that it cannot read, such as a file that is not
+  valid JSON or a document that does not upgrade. The server log names the
+  document. A read of that document by id returns the error.
 - A write carries the revision it builds on. A write over a newer revision is
   a conflict.
 - Queries support equality filters on top-level fields, a sort on

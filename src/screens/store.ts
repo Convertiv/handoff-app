@@ -198,7 +198,14 @@ export const createCollectionStore = <Doc>(collection: AnyCollection, context: S
           `Document "${record.id}" is at version ${record.schemaVersion} of "${collection.name}", but there is no migrate step for version ${version}.`
         );
       }
-      data = step(structuredClone(data));
+      try {
+        data = step(structuredClone(data));
+      } catch (error) {
+        throw new ScreenDataError(
+          'invalid',
+          `Upgrading document "${record.id}" of "${collection.name}" to version ${version} failed. ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
     }
     const issues = validateValue(collection.schema, data);
     if (issues.length > 0) {
@@ -228,6 +235,17 @@ export const createCollectionStore = <Doc>(collection: AnyCollection, context: S
     return record ? upgrade(record) : null;
   };
 
+  /** A document that cannot be upgraded is reported and left out, so it does not hide the others. Reading it by id still fails. */
+  const listedDocument = async (record: StoredRecord): Promise<StoredDocument<Doc> | null> => {
+    try {
+      return toDocument(await upgrade(record));
+    } catch (error) {
+      if (!(error instanceof ScreenDataError && error.code === 'invalid')) throw error;
+      console.warn(`${error.message} It is left out of the list.`);
+      return null;
+    }
+  };
+
   const write = async (id: string, data: unknown, expectedRevision?: number): Promise<StoredDocument<Doc>> => {
     requireWrite();
     check(data);
@@ -248,7 +266,7 @@ export const createCollectionStore = <Doc>(collection: AnyCollection, context: S
       const normalized = normalizeQuery(query as CollectionQuery<unknown>);
       const records = await context.backend.list(scope, normalized);
       const page = records.slice(0, normalized.limit);
-      const documents = await Promise.all(page.map((record) => upgrade(record).then(toDocument)));
+      const documents = (await Promise.all(page.map(listedDocument))).filter((document): document is StoredDocument<Doc> => document !== null);
       const last = page[page.length - 1];
       return { documents, nextCursor: records.length > normalized.limit && last ? encodeCursor(last, normalized.sort) : null };
     },
