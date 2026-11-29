@@ -186,9 +186,22 @@ export const createCollectionStore = <Doc>(collection: AnyCollection, context: S
     if (!context.canWrite) throw new ScreenDataError('forbidden', `You cannot change "${collection.name}" on this screen.`);
   };
 
-  /** Bring an older document to the current version and write it back, so the upgrade runs once. */
+  /**
+   * Bring an older document to the current version and write it back, so the upgrade runs once. A
+   * current document is checked too: a hand edit or a schema change without a version bump can leave
+   * stored data that the document type does not describe.
+   */
   const upgrade = async (record: StoredRecord): Promise<StoredRecord> => {
-    if (record.schemaVersion >= collection.version) return record;
+    if (record.schemaVersion >= collection.version) {
+      const issues = validateValue(collection.schema, record.data);
+      if (issues.length > 0) {
+        throw new ScreenDataError(
+          'invalid',
+          `Document "${record.id}" does not match collection "${collection.name}". ${describeIssues(issues)} Fix the document, or bump \`version\` and add a migrate step.`
+        );
+      }
+      return record;
+    }
     let data = record.data;
     for (let version = record.schemaVersion + 1; version <= collection.version; version++) {
       const step = collection.migrate?.[version];
@@ -235,7 +248,10 @@ export const createCollectionStore = <Doc>(collection: AnyCollection, context: S
     return record ? upgrade(record) : null;
   };
 
-  /** A document that cannot be upgraded is reported and left out, so it does not hide the others. Reading it by id still fails. */
+  /**
+   * A document that cannot be upgraded or does not match the schema is reported and left out, so it
+   * does not hide the others. Reading it by id still fails.
+   */
   const listedDocument = async (record: StoredRecord): Promise<StoredDocument<Doc> | null> => {
     try {
       return toDocument(await upgrade(record));
@@ -266,7 +282,9 @@ export const createCollectionStore = <Doc>(collection: AnyCollection, context: S
       const normalized = normalizeQuery(query as CollectionQuery<unknown>);
       const records = await context.backend.list(scope, normalized);
       const page = records.slice(0, normalized.limit);
-      const documents = (await Promise.all(page.map(listedDocument))).filter((document): document is StoredDocument<Doc> => document !== null);
+      const documents = (await Promise.all(page.map(listedDocument))).filter(
+        (document): document is StoredDocument<Doc> => document !== null
+      );
       const last = page[page.length - 1];
       return { documents, nextCursor: records.length > normalized.limit && last ? encodeCursor(last, normalized.sort) : null };
     },

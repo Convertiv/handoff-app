@@ -38,8 +38,8 @@ Neither entry point loads the CLI.
   so hooks, stores and tool handlers are typed from the schema.
 - `store.ts` is the typed store, written once over `CollectionsBackend`: validation (`validate.ts`),
   a size cap, upgrades on read with write-back, optimistic revisions, and `update()` with retries.
-  A list leaves out, and logs, a document that it cannot read or upgrade, so one bad document does
-  not hide the others.
+  Every read checks the document against the schema. A list leaves out, and logs, a document that it
+  cannot read, upgrade or validate, so one bad document does not hide the others.
 - Storage is keyed by owner kind, owner id, collection and document id (`CollectionScope`). Screens
   are the `screen` owner kind; the app sets it, and a screen cannot choose its location. A new
   feature that stores documents adds an owner kind to `DocumentOwnerKind` instead of a new store.

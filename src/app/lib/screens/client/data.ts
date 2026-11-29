@@ -344,6 +344,22 @@ const countWrite = (screenId: string, collection: string): void => {
 };
 
 /**
+ * Fills the document caches from a list, so a `useDocument` for each list row sends no extra request.
+ * A document with unsaved or saving changes keeps its own state.
+ */
+const seedListedDocuments = (screenId: string, collection: string, listed: Stored[]): void => {
+  for (const stored of listed) {
+    const entry = documentEntry(screenId, collection, stored.id);
+    if (entry.local !== undefined || entry.saving || entry.conflict) continue;
+    if (entry.stored && stored.revision <= entry.stored.revision) continue;
+    entry.stored = stored;
+    entry.status = 'saved';
+    entry.error = null;
+    publish(entry);
+  }
+};
+
+/**
  * Reads the first page again, or the next one with `more`. A reload reads as many documents as
  * are shown, so pages loaded with `loadMore` stay. With `quiet`, a failed reload keeps the list.
  */
@@ -365,6 +381,7 @@ const loadCollection = (entry: CollectionEntry, more = false, quiet = false): Pr
       }
       entry.documents = more ? [...entry.documents, ...page.documents] : page.documents;
       entry.nextCursor = page.nextCursor;
+      seedListedDocuments(entry.screenId, entry.collection, page.documents);
       entry.status = 'ready';
       entry.error = null;
     })
@@ -469,11 +486,20 @@ let revalidatedAt = 0;
 const revalidateShown = (): void => {
   if (document.visibilityState !== 'visible' || Date.now() - revalidatedAt < FOCUS_THROTTLE_MS) return;
   revalidatedAt = Date.now();
+  const shownLists = [...collections.values()].filter((entry) => entry.listeners.size > 0);
+  shownLists.forEach((entry) => void loadCollection(entry, false, true));
+  // A shown list reads its documents again. A document with unsaved changes reads itself, so a conflict shows at once.
+  const isListed = (entry: DocumentEntry): boolean =>
+    entry.local === undefined &&
+    !entry.saving &&
+    shownLists.some(
+      (list) =>
+        list.screenId === entry.screenId &&
+        list.collection === entry.collection &&
+        list.documents.some((document) => document.id === entry.id)
+    );
   documents.forEach((entry) => {
-    if (entry.listeners.size > 0 && isLoaded(entry)) void revalidateDocument(entry);
-  });
-  collections.forEach((entry) => {
-    if (entry.listeners.size > 0) void loadCollection(entry, false, true);
+    if (entry.listeners.size > 0 && isLoaded(entry) && !isListed(entry)) void revalidateDocument(entry);
   });
 };
 
