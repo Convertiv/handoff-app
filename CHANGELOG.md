@@ -8,7 +8,51 @@ and this project adheres to
 
 ## \[2.3.0] - TBD
 
-TODO
+This release adds support for screens. A screen is your own view in the docs
+app. It reads the design system, renders components live, stores its own data,
+and gives the AI assistant tools to work with that data. A screen runs in the
+workspace and in a registry.
+
+### Screens
+
+* Added screens from `handoff-app/screens`. A screen is a React view at
+  `/screens/<id>`, listed under the **Tools** top-nav item.
+* Added the `make:screen <id>` command. It writes a screen directory and adds
+  it to the `screens` config.
+* The SDK gives a screen the docs data, the session, routing, previews, a
+  component canvas, an args form, a layout, and UI primitives. See
+  [docs/api.md](docs/api.md#screens).
+* Added screen options, declared with a JSON Schema in `options.ts`.
+* `access.read` and `access.write` limit a screen to members or admins in a
+  registry.
+* The build rejects screen files that import the database or code they must
+  not use.
+
+### Screen data and tools
+
+* Added collections. A collection stores JSON documents that match its JSON
+  Schema. A workspace stores them as files in `handoff/data/screens/`, and a
+  registry stores them in the `documents` table.
+* Collections have versioned schemas. Older documents upgrade through
+  `migrate` steps when they are read.
+* `useDocument()` saves changes automatically and reports conflicts. Open
+  screens show changes from the assistant and other writers.
+* Added screen tools from `handoff-app/screens/server` for the assistant and,
+  with `scope: 'global'`, for MCP clients. A collection with `mcp: true` gets
+  list, get, create, update, and delete tools.
+
+### Other changes
+
+* A config change in `start` rebuilds only the components it affects. When the
+  config file is deleted, the last loaded config stays in use.
+* Element previews have padding inside the frame. Removed the page background
+  toggle.
+* The Vercel registry build no longer bundles the Next.js build cache.
+
+### Upgrade
+
+* Run `db:migrate` on the registry database. It adds the `documents` table.
+* Commit `handoff/data/`. It holds the documents that screens store.
 
 ## \[2.2.0] - 2026-11-17
 

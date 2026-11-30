@@ -1145,32 +1145,13 @@ export default defineConfig({
   `pg`, `postgres`), `handoff-app` or its other entry points, server code from
   UI code, or UI code from server code. The message names the file and the fix.
 
-### Where a screen comes from
+### Screen declaration
 
-`module` reads like an import:
+Each entry of `screens` has an `id` and a `module`. `module` is the path of the
+screen directory. It starts with `./` or `../`.
 
-- A path that starts with `./` or `../` is a directory of the workspace.
-- Anything else is an npm package, such as `@acme/kudos-screen`, or a subpath
-  of one, such as `@acme/screens/kudos`, for a package with several screens.
-
-```ts
-import kudos from '@acme/kudos-screen/handoff';
-
-export default defineConfig({
-  screens: [
-    { id: 'notes', module: './screens/notes' },
-    { id: 'board', module: '@acme/screens/board' },
-    kudos({ id: 'kudos', maxPerDay: 3 }),
-  ],
-});
-```
-
-- `id` sets the route, the tool prefix and the owner of stored documents. The
-  workspace picks it, so packages cannot collide. Keep it across package
-  upgrades, or the screen loses its documents.
-- A factory, such as `kudos()`, only returns `{ id, module, options }`. In a
-  JSON config, write that object by hand.
-- Restart `start` or `dev` after you install or remove a screen package.
+- `id` sets the route, the tool prefix and the owner of stored documents. Keep
+  it, or the screen loses its documents.
 
 ### Screen options
 
@@ -1207,52 +1188,6 @@ Read them with `useScreenOptions(options)` in the UI and
   `start` and `dev`, saving the config applies it.
 - The browser receives the options. Do not put secrets in them.
 - Options must be plain JSON. Functions and class instances are rejected.
-
-### Screen packages
-
-A screen package exports the same files as a screen directory, as compiled ES
-modules:
-
-```json
-{
-  "name": "@acme/kudos-screen",
-  "type": "module",
-  "exports": {
-    ".": "./dist/index.js",
-    "./collections": "./dist/collections.js",
-    "./options": "./dist/options.js",
-    "./tools": "./dist/tools.js",
-    "./handoff": "./dist/handoff.js"
-  },
-  "peerDependencies": { "handoff-app": "^2.3.0", "react": "^19" }
-}
-```
-
-- `.` is the UI. `./collections`, `./options` and `./tools` are optional. For a
-  package with several screens, export `./<name>`, `./<name>/collections` and so
-  on, and declare `module: '@acme/screens/<name>'`.
-- Handoff reads `exports` with the `import` and `default` conditions. A package
-  without `exports` is read as a screen directory.
-- Compile JSX and TypeScript, but do not minify. The build reads the literal
-  options of `defineScreen()` from the compiled file.
-- Import the SDK from `handoff-app/screens` and `handoff-app/screens/server`,
-  as in a workspace screen. The same import rules apply.
-- `./handoff` (optional) exports a factory for the config. The config loads it,
-  so keep UI code out.
-
-```ts
-// src/handoff.ts
-import type { OptionsInputOf, ScreenDeclaration } from 'handoff-app/screens';
-import type options from './options';
-
-type KudosOptions = OptionsInputOf<typeof options>;
-
-export default ({ id = 'kudos', ...options }: KudosOptions & { id?: string } = {}): ScreenDeclaration<KudosOptions> => ({
-  id,
-  module: '@acme/kudos-screen',
-  options,
-});
-```
 
 ### Collections
 

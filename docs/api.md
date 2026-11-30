@@ -335,7 +335,7 @@ definitions, the helpers and the types.
 * `OptionsOf<typeof options>` The options a screen reads, with defaults filled.
 * `OptionsInputOf<typeof options>` The options a declaration may pass.
 * `ScreenDeclaration<Options>` `{ id, module, options? }`: one entry of the
-  `screens` config. A factory returns it.
+  `screens` config.
 * `ComponentInstance` `{ id, componentId, args }`: one placed component.
 
 **Helpers** (they run anywhere)
