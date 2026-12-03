@@ -1090,6 +1090,10 @@ Notes:
 - Keep the trailing slash. `/api/mcp` answers with a 308 redirect.
 - A workspace endpoint, `http://localhost:3000/api/mcp/`, needs no
   `Authorization` header.
+- A client that supports MCP discovery needs only the site URL. It reads
+  `/.well-known/ai-catalog.json`, then the Server Card at
+  `/api/mcp/server-card/`, which gives the endpoint and says if a token is
+  needed.
 
 ### Turn off MCP
 
