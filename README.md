@@ -1007,6 +1007,12 @@ from Account → Access tokens in the registry.
 The documentation app shows its endpoint and a ready-made client config for
 Claude Code, Cursor, and VS Code behind the plug icon in the header.
 
+An agent can check a page before it writes the page. It sends the page as an
+ordered list of components, each with an optional preview and args, to
+`handoff_check_composition`. The tool returns the issues of each block against
+the component contract and the args as the component renders them. The tool is
+read-only and calls no model.
+
 MCP is on by default. To turn it off, set `runtime.mcp: false`. The build bakes
 this value. A build with MCP off answers 404 on the route, leaves the MCP SDK
 out of the bundle, and shows no connect control.

@@ -4,6 +4,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { getServerRuntimeConfig } from '../docs-api/runtime-config';
 import { createScreenMcpTools } from '../screens/mcp';
 import { componentTools } from './components';
+import { compositionTools } from './composition';
 import { customPreviewTools } from './custom-previews';
 import { pageTools } from './pages';
 import { fail } from './result';
@@ -29,7 +30,7 @@ import type { McpPrincipal, McpTool } from './tool';
 /** Version of the MCP surface itself, reported in `initialize`. Bump when a tool contract changes. */
 const MCP_SERVER_VERSION = '2.3.0';
 
-const tools = [...componentTools, ...customPreviewTools, ...tokenTools, ...pageTools];
+const tools = [...componentTools, ...compositionTools, ...customPreviewTools, ...tokenTools, ...pageTools];
 
 /** Compiled once per process, not per request. */
 const validator = new AjvJsonSchemaValidator();
@@ -70,7 +71,8 @@ export const createMcpServer = ({ principal, screenId }: { principal: McpPrincip
       capabilities: { tools: {} },
       instructions:
         'Design-system knowledge for this project. Before writing UI code, find an existing component ' +
-        'with handoff_search_components and read it with handoff_get_component. Take colors, typography ' +
+        'with handoff_search_components and read it with handoff_get_component. Before writing a page of ' +
+        'components, check it with handoff_check_composition and fix its issues. Take colors, typography ' +
         'and spacing from handoff_get_tokens instead of inventing values. Search documentation with ' +
         'handoff_search_pages and read a page with handoff_get_page. Where custom preview tools are ' +
         'listed, save a new state of a component with handoff_create_custom_preview, writing its args ' +
