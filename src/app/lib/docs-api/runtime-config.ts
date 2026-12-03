@@ -33,6 +33,8 @@ export interface ServerRuntimeConfig {
   mode: RuntimeMode;
   /** Whether this build serves `/api/mcp/`. Config-only, baked at build time. */
   mcp: boolean;
+  /** Anonymous access to `/api/mcp/`, baked at build time. Off by default. */
+  anonymous: ServerAnonymousAccess;
   /**
    * The AI assistant: whether this build serves it, and the connections it can reach. `enabled` is
    * baked; the connection list is resolved per request so a deployment can change it without a
@@ -49,12 +51,54 @@ export interface ServerRuntimeConfig {
   email: EmailSettings;
 }
 
+/** Resolved `runtime.anonymous`. */
+export interface ServerAnonymousAccess {
+  mcp: boolean;
+  requestsPerMinute: number;
+  requestsPerDay: number;
+}
+
+const ANONYMOUS_OFF: ServerAnonymousAccess = { mcp: false, requestsPerMinute: 60, requestsPerDay: 10000 };
+
+const positiveInteger = (value: unknown, fallback: number): number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
+
+/** Read baked anonymous settings. Anything malformed reads as off. */
+export const parseAnonymousAccess = (value: unknown): ServerAnonymousAccess => {
+  let parsed: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return ANONYMOUS_OFF;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') return ANONYMOUS_OFF;
+  const record = parsed as Record<string, unknown>;
+  return {
+    mcp: record.mcp === true,
+    requestsPerMinute: positiveInteger(record.requestsPerMinute, ANONYMOUS_OFF.requestsPerMinute),
+    requestsPerDay: positiveInteger(record.requestsPerDay, ANONYMOUS_OFF.requestsPerDay),
+  };
+};
+
+/**
+ * The deployment's pause switch for anonymous access. Read on every request, and with a computed
+ * name so Next does not inline it at build time: setting it on the host takes effect without a rebuild.
+ */
+export const isAnonymousAccessPaused = (): boolean => {
+  const name = 'HANDOFF_ANONYMOUS_DISABLED';
+  const value = process.env[name]?.trim().toLowerCase();
+  return value === 'true' || value === '1';
+};
+
 let cached: ServerRuntimeConfig | null = null;
 
 /** Safe defaults: workspace mode with the default Postgres driver + `DATABASE_URL` env var. */
 const defaults = (): ServerRuntimeConfig => ({
   mode: 'workspace',
   mcp: true,
+  anonymous: ANONYMOUS_OFF,
   ai: { enabled: false, connections: [] },
   registry: {
     driver: DEFAULT_REGISTRY_DRIVER,
@@ -126,6 +170,7 @@ const fromEnv = (): ServerRuntimeConfig | null => {
   return {
     mode: mode === 'registry' ? 'registry' : 'workspace',
     mcp: process.env.HANDOFF_MCP_ENABLED?.trim() !== 'false',
+    anonymous: parseAnonymousAccess(process.env.HANDOFF_ANONYMOUS_ACCESS),
     ai: aiFromEnv(),
     registry: {
       driver: process.env.HANDOFF_REGISTRY_DRIVER?.trim() === 'neon' ? 'neon' : 'pg',
@@ -171,6 +216,7 @@ export const getServerRuntimeConfig = (): ServerRuntimeConfig => {
       cached = {
         mode: parsed?.mode === 'registry' ? 'registry' : 'workspace',
         mcp: parsed?.mcp !== false,
+        anonymous: parseAnonymousAccess(parsed?.anonymous),
         ai: aiFromEnv(),
         registry: {
           driver: parsed?.registry?.driver === 'neon' ? 'neon' : 'pg',

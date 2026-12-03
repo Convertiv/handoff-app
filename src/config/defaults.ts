@@ -14,6 +14,30 @@ export interface ImageStyle {
 export const isMcpEnabled = (config: Pick<Config, 'runtime'> | Pick<ResolvedConfig, 'runtime'> | null | undefined): boolean =>
   config?.runtime?.mcp !== false;
 
+/** Resolved anonymous access settings. Off unless `runtime.anonymous.mcp` is `true`. */
+export interface AnonymousAccessSettings {
+  mcp: boolean;
+  requestsPerMinute: number;
+  requestsPerDay: number;
+}
+
+export const DEFAULT_ANONYMOUS_REQUESTS_PER_MINUTE = 60;
+export const DEFAULT_ANONYMOUS_REQUESTS_PER_DAY = 10000;
+
+const positiveInteger = (value: unknown, fallback: number): number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
+
+export const resolveAnonymousAccess = (
+  config: Pick<Config, 'runtime'> | Pick<ResolvedConfig, 'runtime'> | null | undefined
+): AnonymousAccessSettings => {
+  const anonymous = (config?.runtime as { anonymous?: Record<string, unknown> } | undefined)?.anonymous;
+  return {
+    mcp: anonymous?.mcp === true,
+    requestsPerMinute: positiveInteger(anonymous?.requestsPerMinute, DEFAULT_ANONYMOUS_REQUESTS_PER_MINUTE),
+    requestsPerDay: positiveInteger(anonymous?.requestsPerDay, DEFAULT_ANONYMOUS_REQUESTS_PER_DAY),
+  };
+};
+
 export const defaultConfig = (): Config => ({
   integrations: {
     figma: {

@@ -42,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  const server = createMcpServer({ principal: authorization.principal });
+  const server = createMcpServer({ principal: authorization.principal, anonymous: authorization.anonymous });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();

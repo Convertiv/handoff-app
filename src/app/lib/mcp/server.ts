@@ -39,6 +39,9 @@ const toolsByName = new Map(
 
 const isOffered = (tool: McpTool): boolean => !tool.registryOnly || getServerRuntimeConfig().mode === 'registry';
 
+/** An anonymous caller gets the tools that declare themselves read-only, and nothing else. */
+const isReadOnly = (tool: McpTool): boolean => tool.definition.annotations?.readOnlyHint === true;
+
 type ValidatedTool = McpTool & { validate: ReturnType<AjvJsonSchemaValidator['getValidator']> };
 
 /** Screen tools are rebuilt per session, with stores bound to its caller, so their compiled schemas are cached by content. */
@@ -52,17 +55,30 @@ const withValidator = (tool: McpTool): ValidatedTool => {
 /**
  * @param screenId - The screen of the assistant's page context. Its `screen`-scoped tools are listed
  * only then; external MCP clients pass none and see global screen tools only.
+ * @param anonymous - The caller presented no credential (a public registry). It is offered read-only
+ * built-in tools and no screen tools, and a call to anything else is answered as not found.
  */
-export const createMcpServer = ({ principal, screenId }: { principal: McpPrincipal; screenId?: string }): Server => {
+export const createMcpServer = ({
+  principal,
+  screenId,
+  anonymous = false,
+}: {
+  principal: McpPrincipal;
+  screenId?: string;
+  anonymous?: boolean;
+}): Server => {
+  const offered = (tool: McpTool): boolean => isOffered(tool) && (!anonymous || isReadOnly(tool));
   let screenTools: Promise<Map<string, ValidatedTool>> | null = null;
   const loadScreenTools = (): Promise<Map<string, ValidatedTool>> =>
-  (screenTools ??= createScreenMcpTools({ principal, screenId, isRegistry: getServerRuntimeConfig().mode === 'registry' })
-    .then((list) => new Map(list.map((tool) => [tool.definition.name, withValidator(tool)])))
-    .catch((error) => {
-      // Docs tools keep working when a screen's tools cannot load.
-      console.error('Screen tools could not be loaded.', error);
-      return new Map<string, ValidatedTool>();
-    }));
+    anonymous
+      ? Promise.resolve(new Map<string, ValidatedTool>())
+      : (screenTools ??= createScreenMcpTools({ principal, screenId, isRegistry: getServerRuntimeConfig().mode === 'registry' })
+          .then((list) => new Map(list.map((tool) => [tool.definition.name, withValidator(tool)])))
+          .catch((error) => {
+            // Docs tools keep working when a screen's tools cannot load.
+            console.error('Screen tools could not be loaded.', error);
+            return new Map<string, ValidatedTool>();
+          }));
 
   const server = new Server(
     { name: 'handoff', version: MCP_SERVER_VERSION },
@@ -80,13 +96,13 @@ export const createMcpServer = ({ principal, screenId }: { principal: McpPrincip
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...tools.filter(isOffered), ...(await loadScreenTools()).values()].map((tool) => tool.definition),
+    tools: [...tools.filter(offered), ...(await loadScreenTools()).values()].map((tool) => tool.definition),
   }));
 
   // Unknown tools and invalid arguments are tool errors, so the agent can read them and retry.
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const builtIn = toolsByName.get(params.name);
-    const tool = builtIn && isOffered(builtIn) ? builtIn : (await loadScreenTools()).get(params.name);
+    const tool = builtIn && offered(builtIn) ? builtIn : (await loadScreenTools()).get(params.name);
     if (!tool) {
       return fail(`Tool "${params.name}" was not found.`);
     }
