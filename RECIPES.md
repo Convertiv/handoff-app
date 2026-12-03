@@ -53,6 +53,7 @@ README section before you use a recipe.
 
 - [Connect a client by hand](#connect-a-client-by-hand)
 - [Turn off MCP](#turn-off-mcp)
+- [Public registry: MCP reads without a token](#public-registry-mcp-reads-without-a-token)
 
 **Screens**
 
@@ -1103,6 +1104,36 @@ Notes:
 
 - This value is baked at build time. Rebuild a deployed registry after you
   change it.
+
+### Public registry: MCP reads without a token
+
+Use this for a sample or open-source design system that anyone can try.
+
+```ts
+runtime: {
+  mode: 'registry',
+  anonymous: {
+    mcp: true,
+    requestsPerMinute: 60, // per client address
+    requestsPerDay: 10000, // for the whole deployment
+  },
+},
+```
+
+Notes:
+
+- A caller without a credential gets the read-only tools only. Tools that write
+  still need a token with a write scope.
+- A request that sends a credential takes the token path. A bad token gets
+  `401`. It does not fall back to anonymous access.
+- Too many requests get `429` with `Retry-After`. The counters are in the
+  registry database, so every instance shares them.
+- To pause anonymous access without a rebuild, set
+  `HANDOFF_ANONYMOUS_DISABLED=true` on the host. Anonymous calls then get `401`.
+- The `anonymous` block is baked at build time. Run `db:migrate` before you
+  deploy: it adds the rate-limit buckets.
+- The per-address limit trusts `x-forwarded-for`. Vercel sets this header. On
+  another host, put a proxy in front that sets it.
 
 ---
 

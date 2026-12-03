@@ -59,7 +59,8 @@ export type RegistryAccessScope = 'registry:read' | 'registry:write' | 'previews
 export type RegistryDeviceAuthorizationStatus = 'pending' | 'approved' | 'denied' | 'consumed';
 
 /** Public endpoint family protected by a database-backed throttling counter. */
-export type RegistryRateLimitBucket = 'login' | 'password_reset' | 'device';
+/** `mcp_anonymous` counts per client address; `mcp_anonymous_daily` counts the whole deployment. */
+export type RegistryRateLimitBucket = 'login' | 'password_reset' | 'device' | 'mcp_anonymous' | 'mcp_anonymous_daily';
 
 /**
  * Entity a docs read-model artifact is associated with. `page` is included only for type-compat with
@@ -675,7 +676,10 @@ export const registryAuthRateLimits = pgTable(
   (table) => [
     primaryKey({ columns: [table.bucket, table.identifierHash, table.windowStartedAt] }),
     index('registry_auth_rate_limits_expires_idx').on(table.expiresAt),
-    check('registry_auth_rate_limits_bucket_valid', sql`${table.bucket} in ('login', 'password_reset', 'device')`),
+    check(
+      'registry_auth_rate_limits_bucket_valid',
+      sql`${table.bucket} in ('login', 'password_reset', 'device', 'mcp_anonymous', 'mcp_anonymous_daily')`
+    ),
     check('registry_auth_rate_limits_attempts_positive', sql`${table.attempts} > 0`),
   ]
 );

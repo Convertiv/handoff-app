@@ -296,6 +296,7 @@ scalars, `null`, and functions replace the default.
 | `runtime.registryConnection` | Registry URL and token of a connected workspace |
 | `runtime.registry` | Registry database, asset storage, and email. See [Registry](#registry). |
 | `runtime.mcp` | MCP endpoint on or off. See [MCP](#mcp). |
+| `runtime.anonymous` | MCP reads without a token on a public registry. See [MCP](#mcp). |
 | `runtime.ai` | AI assistant. See [AI assistant](#ai-assistant). |
 | `hooks` | Build hooks, documented in [docs/api.md](docs/api.md) |
 
@@ -317,7 +318,7 @@ Some settings change the shape of the build. These settings are baked, so a
 change to a deployed registry needs a rebuild:
 
 - `runtime.mode`
-- `runtime.mcp`
+- `runtime.mcp` and `runtime.anonymous`
 - `runtime.ai.enabled`
 - The database driver
 - The asset storage provider and the email provider
@@ -997,7 +998,7 @@ HTTP over `POST`. There is nothing to start and no extra port.
 | Target | Endpoint | Credential |
 | --- | --- | --- |
 | Workspace (`dev` / `start`) | `http://localhost:3000/api/mcp/` | None, as with `/api/docs/*` |
-| Registry (standalone or Vercel) | `<registry url>/api/mcp/` | An access token. Read access is enough. |
+| Registry (standalone or Vercel) | `<registry url>/api/mcp/` | An access token. Read access is enough. With `runtime.anonymous.mcp`, none for read-only tools. |
 | Static site | Not available | Not applicable |
 
 Keep the trailing slash. The app sets `trailingSlash: true`, so `/api/mcp`
@@ -1011,8 +1012,13 @@ MCP is on by default. To turn it off, set `runtime.mcp: false`. The build bakes
 this value. A build with MCP off answers 404 on the route, leaves the MCP SDK
 out of the bundle, and shows no connect control.
 
+A public registry can answer read-only tools without a token. Set
+`runtime.anonymous.mcp: true`. Anonymous calls are rate limited per address and
+per day. `HANDOFF_ANONYMOUS_DISABLED=true` pauses them without a rebuild.
+
 > **Recipes:** [Connect a client by hand](RECIPES.md#connect-a-client-by-hand) ·
-> [Turn off MCP](RECIPES.md#turn-off-mcp)
+> [Turn off MCP](RECIPES.md#turn-off-mcp) ·
+> [Public registry: MCP reads without a token](RECIPES.md#public-registry-mcp-reads-without-a-token)
 
 ## AI assistant
 

@@ -1,0 +1,2 @@
+ALTER TABLE "registry_auth_rate_limits" DROP CONSTRAINT "registry_auth_rate_limits_bucket_valid";--> statement-breakpoint
+ALTER TABLE "registry_auth_rate_limits" ADD CONSTRAINT "registry_auth_rate_limits_bucket_valid" CHECK ("registry_auth_rate_limits"."bucket" in ('login', 'password_reset', 'device', 'mcp_anonymous', 'mcp_anonymous_daily'));

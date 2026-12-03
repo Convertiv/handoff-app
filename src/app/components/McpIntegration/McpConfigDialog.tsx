@@ -28,6 +28,18 @@ import { McpIcon } from './McpIcon';
 const isAvailable = process.env.HANDOFF_MCP_ENABLED !== 'false' && process.env.HANDOFF_BUILD_TARGET !== 'static';
 const isRegistryRuntime = process.env.HANDOFF_RUNTIME_MODE === 'registry';
 
+/** A registry built with `runtime.anonymous.mcp` answers read calls without a token. */
+const isAnonymousRead = ((): boolean => {
+  try {
+    return isRegistryRuntime && JSON.parse(process.env.HANDOFF_ANONYMOUS_ACCESS || '{}')?.mcp === true;
+  } catch {
+    return false;
+  }
+})();
+
+/** A token is needed to connect: a registry, unless it allows anonymous reads. */
+const needsCredential = isRegistryRuntime && !isAnonymousRead;
+
 /** Placeholder for the reader's own token. No real credential is ever rendered here. */
 const CREDENTIAL_HEADERS = { Authorization: 'Bearer <your-token>' };
 
@@ -194,7 +206,7 @@ const Snippet: React.FC<{ label: string; value: string }> = ({ label, value }) =
 const ClientConfig: React.FC<{ client: McpClient; name: string; target: McpTarget }> = ({ client, name, target }) => {
   // A one-click install would write the `<your-token>` placeholder verbatim and register a server
   // that cannot connect, so a registry gets the snippet and the token pointer instead.
-  const deeplink = isRegistryRuntime ? undefined : client.deeplink?.(name, target);
+  const deeplink = needsCredential ? undefined : client.deeplink?.(name, target);
   const command = client.command?.(name, target);
 
   return (
@@ -236,6 +248,16 @@ const Endpoint: React.FC<{ url: string; status: EndpointStatus }> = ({ url, stat
   </div>
 );
 
+const AnonymousNote: React.FC = () => (
+  <p className="border-t pt-3 text-xs text-muted-foreground">
+    No token needed to read. Saving custom previews needs an access token with write access.{' '}
+    <Link href="/account/tokens" className="font-medium text-foreground underline">
+      Create one in Account settings
+    </Link>
+    .
+  </p>
+);
+
 const Credential: React.FC = () => (
   <p className="border-t pt-3 text-xs text-muted-foreground">
     Needs an access token — read-only access is enough.{' '}
@@ -249,7 +271,7 @@ const Credential: React.FC = () => (
 /** Endpoint, per-client config and credential guidance. */
 const ConnectionDetails: React.FC<{ url: string; status: EndpointStatus }> = ({ url, status }) => {
   const name = useServerName();
-  const target: McpTarget = { url, headers: isRegistryRuntime ? CREDENTIAL_HEADERS : undefined };
+  const target: McpTarget = { url, headers: needsCredential ? CREDENTIAL_HEADERS : undefined };
 
   return (
     <div className="min-w-0 space-y-4">
@@ -268,7 +290,8 @@ const ConnectionDetails: React.FC<{ url: string; status: EndpointStatus }> = ({ 
           </TabsContent>
         ))}
       </Tabs>
-      {isRegistryRuntime && <Credential />}
+      {needsCredential && <Credential />}
+      {isAnonymousRead && <AnonymousNote />}
     </div>
   );
 };

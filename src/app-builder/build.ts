@@ -5,7 +5,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import Handoff from '..';
 import { resolveAiFromConfig, type AiSettings } from '../ai/connections';
-import { isMcpEnabled } from '../config';
+import { isMcpEnabled, resolveAnonymousAccess } from '../config';
 import { envReferenceNames } from '../config/from-env';
 import { buildComponents } from '../pipeline/components';
 import { buildPatterns } from '../pipeline/patterns';
@@ -307,6 +307,9 @@ const initializeProjectApp = async (handoff: Handoff, options: InitializeProject
   // deployed registry app resolves its mode/DB env-var name without any build-machine filesystem.
   const escapedRuntimeMode = escapeForSingleQuotedJsString(runtimeMode);
   const escapedMcpEnabled = escapeForSingleQuotedJsString(String(isMcpEnabled(handoff.config)));
+  // Anonymous access (on/off and limits) baked as JSON. The pause switch, HANDOFF_ANONYMOUS_DISABLED,
+  // is read at request time and is deliberately not baked.
+  const escapedAnonymousAccess = escapeForSingleQuotedJsString(JSON.stringify(resolveAnonymousAccess(handoff.config)));
   const escapedRegistryDriver = escapeForSingleQuotedJsString(resolveRegistryDriver(handoff.config));
   const escapedDatabaseUrlEnv = escapeForSingleQuotedJsString(resolveDatabaseUrlEnv(handoff.config));
   // Asset storage selection baked (provider + module + options JSON with `{ $env }` references).
@@ -338,6 +341,7 @@ const initializeProjectApp = async (handoff: Handoff, options: InitializeProject
     '%HANDOFF_WEBSOCKET_PORT%': escapedWebsocketPort,
     '%HANDOFF_RUNTIME_MODE%': escapedRuntimeMode,
     '%HANDOFF_MCP_ENABLED%': escapedMcpEnabled,
+    '%HANDOFF_ANONYMOUS_ACCESS%': escapedAnonymousAccess,
     '%HANDOFF_REGISTRY_DRIVER%': escapedRegistryDriver,
     '%HANDOFF_REGISTRY_DATABASE_URL_ENV%': escapedDatabaseUrlEnv,
     '%HANDOFF_ASSET_STORAGE_PROVIDER%': escapedAssetStorageProvider,

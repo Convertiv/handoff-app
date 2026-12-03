@@ -78,6 +78,13 @@
       "when": 1794572714544,
       "tag": "0010_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796337637027,
+      "tag": "0011_anonymous_mcp_rate_limits",
+      "breakpoints": true
     }
   ]
 }

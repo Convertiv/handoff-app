@@ -224,6 +224,22 @@ export interface HandoffAiConfig {
 }
 
 /**
+ * Anonymous access to a registry. Off unless `mcp` is `true`.
+ *
+ * `mcp` lets a caller without a credential use the read-only tools of `/api/mcp/`. Tools that write
+ * stay behind a token. The block is baked at build time. The deployment can pause anonymous access
+ * without a rebuild: set `HANDOFF_ANONYMOUS_DISABLED=true` and anonymous calls get `401` again.
+ */
+export interface HandoffAnonymousAccessConfig {
+  /** @default false */
+  mcp?: boolean;
+  /** Anonymous MCP requests one client address can make per minute. @default 60 */
+  requestsPerMinute?: number;
+  /** Anonymous MCP requests the whole deployment answers per UTC day. @default 10000 */
+  requestsPerDay?: number;
+}
+
+/**
  * User-facing `runtime` configuration block. A single optional block that selects the runtime
  * mode and carries mode-specific host/connection settings.
  *
@@ -243,6 +259,11 @@ export interface HandoffRuntimeConfig {
    * @default true
    */
   mcp?: boolean;
+  /**
+   * Access without a credential, for a public registry. Registry mode only; a workspace is already
+   * open. See {@link HandoffAnonymousAccessConfig}.
+   */
+  anonymous?: HandoffAnonymousAccessConfig;
   /** The docs AI assistant. Omit the block to leave it out of the build. See {@link HandoffAiConfig}. */
   ai?: HandoffAiConfig;
   /** Workspace-mode settings. */
