@@ -6,6 +6,7 @@ import dbMigrateCommand from './db/migrate';
 import devCommand from './dev';
 import ejectConfigCommand from './eject/config';
 import ejectPagesCommand from './eject/pages';
+import ejectSkillCommand from './eject/skill';
 import ejectThemeCommand from './eject/theme';
 import fetchCommand from './fetch';
 import initCommand from './init';
@@ -30,6 +31,7 @@ export const commands = [
   devCommand,
   ejectConfigCommand,
   ejectPagesCommand,
+  ejectSkillCommand,
   ejectThemeCommand,
   fetchCommand,
   initCommand,
