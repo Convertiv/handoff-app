@@ -1007,9 +1007,20 @@ from Account → Access tokens in the registry.
 The documentation app shows its endpoint and a ready-made client config for
 Claude Code, Cursor, and VS Code behind the plug icon in the header.
 
+On connect, the server sends instructions: start with `handoff_search_components`,
+take values from `handoff_get_tokens`, compose only from catalog components, and
+check each component against its guidance before handing off.
+
+Clients can discover the endpoint from the site URL. A server build serves an
+MCP Server Card at `/api/mcp/server-card/` and an AI Catalog that links to it
+at `/.well-known/ai-catalog.json`, as the MCP Server Card extension (SEP-2127)
+describes. Both are public and hold no credential. In registry mode, the card
+says that the endpoint needs an `Authorization: Bearer` token. An app under a
+base path serves only the card, because it does not own the site root.
+
 MCP is on by default. To turn it off, set `runtime.mcp: false`. The build bakes
-this value. A build with MCP off answers 404 on the route, leaves the MCP SDK
-out of the bundle, and shows no connect control.
+this value. A build with MCP off answers 404 on the route and on the discovery
+documents, leaves the MCP SDK out of the bundle, and shows no connect control.
 
 > **Recipes:** [Connect a client by hand](RECIPES.md#connect-a-client-by-hand) ·
 > [Turn off MCP](RECIPES.md#turn-off-mcp)
