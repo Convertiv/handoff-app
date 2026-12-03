@@ -2,7 +2,7 @@
   "name": "handoff-app",
   "version": "2.3.0-1",
   "description": "Design system runtime: document components with contracts, validate them, and serve them to people and AI agents over MCP.",
-  "author ": {
+  "author": {
     "name": "Convertiv",
     "email": "handoff@convertiv.com"
   },
