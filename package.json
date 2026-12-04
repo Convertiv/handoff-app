@@ -107,7 +107,8 @@
     "fetch": "node ./dist/cli.js fetch",
     "lint": "cd src/app && npx next lint",
     "release": "np --any-branch",
-    "test": "npm run lint"
+    "test": "npm run lint && npm run test:unit",
+    "test:unit": "node --import tsx --test \"test/**/*.test.ts\""
   },
   "prettier": {
     "printWidth": 140,
@@ -192,6 +193,7 @@
     "tailwind-merge": "^2.5.5",
     "tailwindcss": "^4.1.14",
     "tailwindcss-animate": "^1.0.7",
+    "tinyglobby": "^0.2.15",
     "vaul": "^1.1.2",
     "vite": "^6.3.5",
     "vue-component-meta": "^3.3.14",
@@ -218,6 +220,7 @@
     "np": "^10.2.0",
     "prettier-plugin-tailwindcss": "^0.7.0",
     "sass-embedded": "^1.89.0",
+    "tsx": "^4.20.0",
     "typescript": "5.6.3"
   },
   "peerDependenciesMeta": {

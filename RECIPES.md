@@ -19,6 +19,10 @@ README section before you use a recipe.
 - [CSF stories](#csf-stories)
 - [Composition with preview overrides](#composition-with-preview-overrides)
 
+**Foundations**
+
+- [Brand tokens from DTCG files](#brand-tokens-from-dtcg-files)
+
 **Profiles**
 
 - [Local profile](#local-profile)
@@ -502,6 +506,50 @@ export default defineCatalogItem({
 ```
 
 ---
+
+## Foundations
+
+### Brand tokens from DTCG files
+
+Two brands share primitive tokens. Each brand file has its own palette and
+semantic colors that point at it.
+
+```text
+design-system/tokens/
+├─ primitive/color.tokens.json
+├─ brands/brand-a.tokens.json
+└─ brands/brand-b.tokens.json
+```
+
+```json
+// brands/brand-a.tokens.json
+{
+  "accent": { "$type": "color", "500": { "$value": "#6366f1" } },
+  "semantic": {
+    "$type": "color",
+    "primary": { "$value": "{accent.500}" },
+    "surface": { "$value": "{color.neutral.100}" }
+  }
+}
+```
+
+```ts
+// handoff.config.ts
+export default defineConfig({
+  tokens: {
+    sources: [
+      { format: 'dtcg', include: ['design-system/tokens/primitive/**/*.tokens.json'] },
+      { format: 'dtcg', brand: 'brand-a', include: ['design-system/tokens/brands/brand-a.tokens.json'] },
+      { format: 'dtcg', brand: 'brand-b', include: ['design-system/tokens/brands/brand-b.tokens.json'] },
+    ],
+  },
+});
+```
+
+Run `npm run start`. The Colors page shows the groups `Brand-a` and `Brand-b`,
+each with the subgroups `Accent` and `Semantic`, and the primitive groups.
+`{accent.500}` resolves inside its own brand. `{color.neutral.100}` resolves to
+the shared primitive.
 
 ## Profiles
 
