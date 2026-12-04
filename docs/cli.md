@@ -148,6 +148,24 @@ handoff-app validate:components [--skip-build]
 Validates the catalog items. `--skip-build` validates the existing build
 output without a build first.
 
+### upgrade:catalog
+
+```bash
+handoff-app upgrade:catalog [paths..] [--check]
+```
+
+Converts component and pattern declarations that use the prerelease helpers to
+catalog items. [UPGRADE.md](../UPGRADE.md#convert-declarations-automatically)
+lists the steps it applies. Paths are declaration files or directories,
+relative to the working directory. Without a path, the command searches the
+working directory for `*.handoff.*` files and skips `node_modules` and build
+output.
+
+The command reports each file it cannot convert exactly, such as previews built
+at run time, and does not change that file. It exits with code 1 if a file must
+be converted by hand. `--check` writes nothing and exits with code 1 if a file
+needs converting. The command needs the `typescript` package in the project.
+
 ## Content
 
 ### make:component
