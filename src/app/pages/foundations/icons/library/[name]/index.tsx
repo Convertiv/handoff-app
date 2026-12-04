@@ -50,8 +50,9 @@ export async function getStaticPaths() {
   }
   const paths =
     getTokens().assets?.icons?.map((icon) => ({
+      // The grid links to, and this page looks up, the asset id (`icon`), which can differ from its display name.
       params: {
-        name: icon.name,
+        name: icon.icon,
       },
     })) ?? [];
 

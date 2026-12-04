@@ -30,6 +30,8 @@ export interface DisplayableAsset {
   data?: string;
   /** Individual asset content URL (registry). */
   src?: string;
+  /** Logos from a workspace manifest: the background the variant is designed for. */
+  background?: string;
 }
 
 const contentUrl = (collection: string, logicalPath: string): string => `${basePath}/api/docs/assets/${collection}/${logicalPath}`;
@@ -43,6 +45,7 @@ const fromWorkspace = (assets?: CoreTypes.IAssetObject[]): DisplayableAsset[] =>
     size: asset.size,
     description: asset.description,
     data: asset.data,
+    background: (asset as CoreTypes.IAssetObject & { background?: string }).background,
   }));
 
 /** Map registry metadata rows (individual assets only) to displayable assets. */

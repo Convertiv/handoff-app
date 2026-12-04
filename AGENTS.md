@@ -19,13 +19,14 @@ Requires Node.js >= 22 and npm >= 10.
 ```bash
 npm run build     # tsc: compiles src/ (except src/app) to dist/
 npm run lint      # next lint over src/app
-npm test          # alias for lint; there is no unit test suite
+npm test          # lint, then the unit tests
+npm run test:unit # node:test + tsx over test/**/*.test.ts (no build needed)
 npx tsc -p src/app/tsconfig.json --noEmit   # typecheck the Next.js app (root tsc excludes src/app);
                                             # errors under a stale src/app/.next/types are not real
 npx drizzle-kit generate                    # generate a registry migration after editing src/registry/db/schema.ts
 ```
 
-The CLI (`dist/cli.js`, bin `handoff-app`) always runs against a **working directory**: the directory that holds `handoff.config.ts` (or `HANDOFF_WORKING_PATH`). This repo is not a Handoff project, so to exercise a change, build here and run the CLI from a consumer project that uses this build (`start`, `dev`, `build`, `fetch`, `publish`, `checkout`, ...). Verify behavior there; `npm run lint` and the two `tsc` runs are the only checks in this repo.
+The CLI (`dist/cli.js`, bin `handoff-app`) always runs against a **working directory**: the directory that holds `handoff.config.ts` (or `HANDOFF_WORKING_PATH`). This repo is not a Handoff project, so to exercise a change, build here and run the CLI from a consumer project that uses this build (`start`, `dev`, `build`, `fetch`, `publish`, `checkout`, ...). Verify behavior there; `npm run lint`, `npm run test:unit` and the two `tsc` runs are the checks in this repo.
 
 Formatting: Prettier (config in `package.json`: 140 cols, single quotes, `es5` trailing commas, Tailwind class sorting) and `.editorconfig` (2 spaces, LF).
 
@@ -46,7 +47,7 @@ Formatting: Prettier (config in `package.json`: 140 cols, single quotes, `es5` t
 
 ### Main flows
 
-- **fetch**: `src/pipeline` — Figma auth → extract → fonts → token transformers; output goes to the working directory's `exported/`.
+- **fetch**: `src/pipeline` — Figma auth → extract → workspace icons/logos (`src/workspace-assets`) → fonts → token transformers; output goes to the working directory's `exported/`. `build`/`start`/`dev` also run the workspace icons/logos step.
 - **build/start**: `src/config` loads `handoff.config.*` + profile sidecar + env, then `initRuntimeConfig()` normalizes catalog declarations (`src/catalog`) into component/pattern records; `src/transformers` builds previews with Vite/esbuild per renderer (React, Handlebars, CSF); `src/cache` skips unchanged components (`.handoff/.cache/build-cache.json`, bypass with `--force`); `src/app-builder` builds the app (static → `out/static`, registry → `out/registry`, `--package vercel` → `.vercel/output`). Watch mode uses chokidar + a WebSocket reload server with diff-aware rebuilds.
 - **publish/checkout**: `src/registry` (`publish/`, `checkout/`, `transfer.ts`, `tokens/`, `assets/`, `auth/`) against the registry API in `src/app/lib/registry-api`. Storage is abstracted by `src/store` (filesystem vs. registry implementations of the same interfaces). Asset blobs go through a pluggable storage provider; email and AI providers are also pluggable custom server modules (`handoff-app/providers`).
 - **Migrations**: SQL in `drizzle/` ships with the package and is applied by `handoff-app db:migrate`.
