@@ -8,6 +8,7 @@
 
 # testing
 /coverage
+/test
 
 # next.js
 /out
