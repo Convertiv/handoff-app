@@ -1,0 +1,18 @@
+{
+  "color": {
+    "$type": "color",
+    "neutral": {
+      "100": { "$value": "#f4f4f5" },
+      "500": { "$value": "#71717a" },
+      "900": { "$value": "#18181b" }
+    },
+    "teal": {
+      "500": { "$value": "#14b8a6" },
+      "700": { "$value": "{color.teal.500}", "$description": "Alias of teal 500" }
+    }
+  },
+  "spacing": {
+    "$type": "dimension",
+    "sm": { "$value": "8px" }
+  }
+}

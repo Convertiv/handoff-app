@@ -1,0 +1,24 @@
+{
+  "shadow": {
+    "$type": "shadow",
+    "card": {
+      "$value": [
+        { "color": "{color.neutral.900}", "offsetX": "0px", "offsetY": "1px", "blur": "3px", "spread": "0px" },
+        { "color": "rgba(0, 0, 0, 0.06)", "offsetX": "0px", "offsetY": "1px", "blur": "2px", "spread": "0px", "inset": true }
+      ]
+    }
+  },
+  "typography": {
+    "$type": "typography",
+    "heading": {
+      "large": {
+        "$value": { "fontFamily": ["Example Sans", "sans-serif"], "fontWeight": "bold", "fontSize": "2rem", "lineHeight": 1.25, "letterSpacing": "-0.5px" }
+      }
+    },
+    "body": {
+      "regular": {
+        "$value": { "fontFamily": "Example Sans", "fontWeight": 400, "fontSize": "16px", "lineHeight": "24px", "letterSpacing": "0.01em" }
+      }
+    }
+  }
+}

@@ -289,6 +289,7 @@ scalars, `null`, and functions replace the default.
 | `catalog.include` | Catalog directories. See [Registration](#registration). |
 | `entries.scss`, `entries.js` | Global stylesheet and script that Handoff builds and loads into every preview |
 | `integrations.figma` | Figma file and token. See [Figma foundations](#figma-foundations). |
+| `tokens.sources` | Token files in the workspace that foundations come from. See [Token files](#token-files). |
 | `exportsOutputDirectory` | Directory for fetched foundations. The default is `exported`. |
 | `sitesOutputDirectory` | Directory for build output. The default is `out`. |
 | `runtime.mode` | `workspace` (default) or `registry` |
@@ -605,6 +606,41 @@ integrations: {
   },
 },
 ```
+
+### Token files
+
+Foundations can also come from Design Tokens Community Group (DTCG) files in
+the workspace. Use this when the design system is defined in code, for example a
+theme that a script compiles to DTCG. Set `tokens.sources`:
+
+```ts
+tokens: {
+  sources: [
+    { format: 'dtcg', include: ['design-system/tokens/**/*.tokens.json'] },
+  ],
+},
+```
+
+- `include` and `exclude` are glob patterns, relative to the working directory.
+- Colors go to the Colors page, `typography` composites to the Typography page,
+  and `shadow` tokens to the Effects page. Other types are not shown.
+- Aliases such as `{color.blue.600}` resolve. An alias looks in its own source
+  first, then in sources without a brand, then in the other sources.
+- The token path gives the group: `color.blue.600` is in the group `blue`. A
+  first segment that repeats the type (`color`, `typography`) is removed.
+- Set `brand` on a source to make the brand the top group:
+  `{ format: 'dtcg', brand: 'brand-a', include: [...] }` shows `brand-a` with a
+  subgroup for each token group.
+
+`build`, `start`, and `dev` read the files into `exported/tokens.json` and
+generate the CSS and Sass files. They need no Figma connection. `fetch` and
+`publish tokens` read them too. When Figma is also configured, `fetch` merges
+the Figma foundations with the token files. A token from a file replaces a Figma
+token with the same reference, for example `color-blue-600`. Without a Figma
+connection, `fetch` reads only the token files and does not ask for Figma
+values.
+
+`start` reads the token files once. Restart it after you change them.
 
 ## Running the workspace
 
@@ -940,7 +976,9 @@ the registry stores it as a component or as a pattern. Thus the command names
 items, not component or pattern kinds.
 
 `tokens` and `assets` run the Figma pipeline before the upload. Thus the
-[Figma credentials](#figma-foundations) must be available.
+[Figma credentials](#figma-foundations) must be available. When
+[token files](#token-files) are configured and Figma is not, `tokens` reads only
+the token files.
 
 A catalog item uploads its declared files and every other text source file in
 its directory that its last build read, such as an imported file, an Angular

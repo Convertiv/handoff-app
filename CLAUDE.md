@@ -21,13 +21,14 @@ Requires Node.js >= 22 and npm >= 10.
 ```bash
 npm run build     # tsc: compiles src/ (except src/app) to dist/
 npm run lint      # next lint over src/app
-npm test          # alias for lint; there is no unit test suite
+npm test          # lint, then the unit tests
+npm run test:unit # unit tests only: node:test + tsx, files in test/**/*.test.ts
 npx tsc -p src/app/tsconfig.json --noEmit   # typecheck the Next.js app (root tsc excludes src/app);
                                             # errors under a stale src/app/.next/types are not real
 npx drizzle-kit generate                    # generate a registry migration after editing src/registry/db/schema.ts
 ```
 
-The CLI (`dist/cli.js`, bin `handoff-app`) always runs against a **working directory**: the directory that holds `handoff.config.ts` (or `HANDOFF_WORKING_PATH`). This repo is not a Handoff project, so to exercise a change, build here and run the CLI from a consumer project that uses this build (`start`, `dev`, `build`, `fetch`, `publish`, `checkout`, ...). Verify behavior there; `npm run lint` and the two `tsc` runs are the only checks in this repo.
+The CLI (`dist/cli.js`, bin `handoff-app`) always runs against a **working directory**: the directory that holds `handoff.config.ts` (or `HANDOFF_WORKING_PATH`). This repo is not a Handoff project, so to exercise a change, build here and run the CLI from a consumer project that uses this build (`start`, `dev`, `build`, `fetch`, `publish`, `checkout`, ...). Verify behavior there. In this repo, the checks are `npm run lint`, the two `tsc` runs, and `npm run test:unit`.
 
 Formatting: Prettier (config in `package.json`: 140 cols, single quotes, `es5` trailing commas, Tailwind class sorting) and `.editorconfig` (2 spaces, LF).
 

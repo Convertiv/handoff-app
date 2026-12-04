@@ -15,6 +15,7 @@ import { HandoffConfigError } from './errors';
 import { isEnvReference } from './from-env';
 import { resolveConfigEnv } from './resolve-env';
 import { resolveScreenDeclarations } from '../screens/build/declarations';
+import { resolveTokenSources } from './token-sources';
 
 export const CONFIG_FILE_PREFERENCE = [
   'handoff.config.ts',
@@ -309,6 +310,8 @@ export const initConfigWithMetadata = (configOverride?: Partial<Config>, context
   } catch (error) {
     throw new HandoffConfigError((error as Error).message);
   }
+
+  resolveTokenSources(config.tokens);
 
   return { config, configPath, profile: profileSelection?.name, profileConfigPath };
 };
