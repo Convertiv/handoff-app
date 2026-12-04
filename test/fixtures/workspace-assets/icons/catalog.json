@@ -1,0 +1,5 @@
+[
+  { "id": "circle", "name": "Circle", "file": "circle.svg", "group": "Shapes", "tags": ["round", "dot"], "description": "Marks a status." },
+  { "id": "spark", "name": "Spark", "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M12 2l2 8 8 2-8 2-2 8-2-8-8-2 8-2z\"/></svg>", "group": "Shapes", "tags": ["star"] },
+  { "id": "demo:home", "name": "Home", "source": { "type": "library", "iconifyId": "demo:home" }, "category": "Navigation", "tags": ["house"], "usage": "Goes to the home page." }
+]

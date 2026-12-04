@@ -2,6 +2,7 @@ import '../config/env';
 import Handoff from '..';
 import buildApp from '../app-builder';
 import { Logger } from '../utils/logger';
+import { applyWorkspaceAssets } from '../workspace-assets';
 import { figmaExtract, validateFigmaAuth } from './figma';
 import { buildCustomFonts, buildStyles } from './styles';
 import { validateHandoffRequirements } from './validation';
@@ -15,7 +16,7 @@ export { buildPatterns } from './patterns';
  * Run the entire Figma data pipeline:
  * 1. Validate runtime requirements
  * 2. Validate/prompt for Figma auth
- * 3. Extract data from Figma
+ * 3. Extract data from Figma, then add the workspace icons and logos (`assets` config)
  * 4. Build custom fonts
  * 5. Build design token styles
  * 6. Optionally build the documentation app
@@ -28,6 +29,7 @@ const pipeline = async (handoff: Handoff, build?: boolean) => {
   await validateHandoffRequirements();
   await validateFigmaAuth(handoff);
   const documentationObject = await figmaExtract(handoff);
+  await applyWorkspaceAssets(handoff);
   await buildCustomFonts(handoff, documentationObject);
   await buildStyles(handoff, documentationObject);
   // await buildComponents(handoff);

@@ -477,6 +477,33 @@ export const buildTimeFoundationDesign = (): CoreTypes.IDocumentationObject['loc
  */
 export const buildTimeAssets = (): CoreTypes.IDocumentationObject['assets'] => (isRegistryRuntime() ? {} : getTokens().assets);
 
+/** Usage rules for the logo set, from the `assets.logos` manifest. */
+export interface LogoGuidelinesProps {
+  name?: string;
+  description?: string;
+  clearSpace?: string;
+  minWidth?: string;
+  donts: string[];
+}
+
+/**
+ * Logo usage rules written next to `tokens.json` (`logo-guidelines.json`) when the workspace has a
+ * logo manifest. `null` when there is none, and in a registry build, which does not read workspace files.
+ */
+export const getLogoGuidelines = (): LogoGuidelinesProps | null => {
+  if (isRegistryRuntime()) return null;
+  const file = process.env.HANDOFF_EXPORT_PATH
+    ? path.resolve(process.env.HANDOFF_EXPORT_PATH, 'logo-guidelines.json')
+    : path.resolve(process.cwd(), process.env.HANDOFF_OUTPUT_DIR ?? 'exported', 'logo-guidelines.json');
+  if (!fs.existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    return { ...parsed, donts: Array.isArray(parsed?.donts) ? parsed.donts : [] };
+  } catch {
+    return null;
+  }
+};
+
 export const getTokens = (): CoreTypes.IDocumentationObject => {
   const exportedFilePath = process.env.HANDOFF_EXPORT_PATH
     ? path.resolve(process.env.HANDOFF_EXPORT_PATH, 'tokens.json')

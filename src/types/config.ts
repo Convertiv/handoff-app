@@ -313,6 +313,54 @@ export interface ConfigIntegrations {
   };
 }
 
+/** A folder of SVG icons, with an optional manifest of names, tags and groups. */
+export interface WorkspaceIconSource {
+  /** Folder of `.svg` files, relative to the working directory. Each file is one icon, named after the file. */
+  dir?: string;
+  /**
+   * JSON file, relative to the working directory: a list (or `{ icons: [...] }`) of
+   * `{ id?, name?, file? | svg? | iconify?, group?, tags?, description? }`. Overrides the folder for the same id.
+   */
+  manifest?: string;
+  /** Icons given as Iconify ids (`prefix:name`). */
+  iconify?: {
+    /**
+     * Fetch an icon from the Iconify API when no installed `@iconify-json/<prefix>` or `@iconify/json`
+     * package has it. Fetched icons are cached in `.handoff/.cache/iconify`. @default true
+     */
+    fetch?: boolean;
+  };
+}
+
+/** A logo set: SVG variants, with optional usage rules. */
+export interface WorkspaceLogoSource {
+  /** Folder of `.svg` files, relative to the working directory. Each file is one variant. */
+  dir?: string;
+  /**
+   * JSON file, relative to the working directory:
+   * `{ name?, description?, clearSpace?, minWidth?, donts?, variants: [{ id?, name?, file? | svg?, description?, background? }] }`.
+   */
+  manifest?: string;
+}
+
+/** Icons and logos that live in the workspace instead of, or beside, the Figma file. */
+export interface WorkspaceAssetsConfig {
+  icons?: WorkspaceIconSource;
+  logos?: WorkspaceLogoSource;
+}
+
+/** Usage rules for a logo set, shown on the logo page when present. */
+export interface LogoGuidelines {
+  name?: string;
+  description?: string;
+  /** Clear space rule, as text. */
+  clearSpace?: string;
+  /** Minimum display width, for example `80px`. */
+  minWidth?: string;
+  /** Things not to do with the logo. */
+  donts: string[];
+}
+
 export interface Config {
   integrations?: ConfigIntegrations;
   exportsOutputDirectory?: EnvValue<string>;
@@ -356,6 +404,11 @@ export interface Config {
    * restart of `start` or `dev`.
    */
   screens?: ScreenDeclaration[];
+  /**
+   * Icons and logos from workspace files. `fetch`, `build`, `start` and `dev` add them to the Figma
+   * assets; a workspace asset replaces a Figma asset with the same id. No Figma token is needed.
+   */
+  assets?: WorkspaceAssetsConfig;
   /**
    * Override URLs for the asset zip download links. When unset, each link defaults to the
    * basePath-aware asset route `{basePath}/api/docs/assets/{collection}/{collection}.zip`, served by

@@ -1,0 +1,12 @@
+{
+  "name": "Acme",
+  "description": "The Acme wordmark and its variants.",
+  "clearSpace": "Keep space equal to the mark's height on all sides.",
+  "minWidth": 64,
+  "donts": ["Do not stretch the logo."],
+  "doNot": ["Do not recolor the logo."],
+  "variants": [
+    { "id": "acme-primary", "name": "Acme Primary", "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 80 24\"><rect width=\"24\" height=\"24\" rx=\"6\" fill=\"#2b59c3\"/></svg>", "background": "white", "usage": "Use on light backgrounds." },
+    { "id": "acme-reversed", "name": "Acme Reversed", "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 80 24\"><rect width=\"24\" height=\"24\" rx=\"6\" fill=\"#ffffff\"/></svg>", "background": "dark", "description": "Use on dark backgrounds." }
+  ]
+}

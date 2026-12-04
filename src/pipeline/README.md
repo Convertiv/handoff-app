@@ -17,5 +17,5 @@ Handles the end-to-end Figma data pipeline: authentication, extraction, token ge
 ## Pipeline Flow
 
 ```
-validateHandoffRequirements → validateFigmaAuth → figmaExtract → buildCustomFonts → buildStyles → [buildApp]
+validateHandoffRequirements → validateFigmaAuth → figmaExtract → applyWorkspaceAssets → buildCustomFonts → buildStyles → [buildApp]
 ```
