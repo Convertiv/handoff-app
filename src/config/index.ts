@@ -1,5 +1,5 @@
 // Config defaults and client config
-export { defaultConfig, getClientConfig, isMcpEnabled } from './defaults';
+export { defaultConfig, getClientConfig, isMcpEnabled, resolveAnonymousAccess, type AnonymousAccessSettings } from './defaults';
 export type { ImageStyle } from './defaults';
 
 // Environment files

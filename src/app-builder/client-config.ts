@@ -1,7 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import Handoff from '..';
-import { getClientConfig, isMcpEnabled } from '../config';
+import { getClientConfig, isMcpEnabled, resolveAnonymousAccess } from '../config';
 import { resolveAssetStorageFromConfig } from '../registry/asset-storage/resolve';
 import { resolveAuthenticatedRegistryConnection } from '../registry/connection';
 import { resolveDatabaseUrlEnv, resolveRegistryDriver } from '../registry/db/driver';
@@ -59,6 +59,7 @@ const buildServerRuntimeConfig = (config: ResolvedConfig, modeOverride?: Runtime
   return {
     mode: modeOverride ?? config?.runtime?.mode ?? 'workspace',
     mcp: isMcpEnabled(config),
+    anonymous: resolveAnonymousAccess(config),
     registry: {
       driver: resolveRegistryDriver(config),
       databaseUrlEnv: resolveDatabaseUrlEnv(config),

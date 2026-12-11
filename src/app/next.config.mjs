@@ -112,6 +112,10 @@ const nextConfig = {
     // Whether this build serves `/api/mcp/`. Both the route and the header UI read this, so a
     // disabled build hides the affordance instead of showing it fail against a 404.
     HANDOFF_MCP_ENABLED: '%HANDOFF_MCP_ENABLED%',
+    // Anonymous access settings as JSON: whether `/api/mcp/` answers callers without a credential, and
+    // its limits. The header reads it to offer a config without a token. The pause switch
+    // (HANDOFF_ANONYMOUS_DISABLED) is read at request time and must never be listed here.
+    HANDOFF_ANONYMOUS_ACCESS: '%HANDOFF_ANONYMOUS_ACCESS%',
     // Whether this build serves the docs AI assistant. Config-only and baked, like the MCP flag, so
     // a build without it leaves out both `/api/ai/*` and the header control.
     HANDOFF_AI_ENABLED: '%HANDOFF_AI_ENABLED%',
