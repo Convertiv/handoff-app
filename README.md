@@ -96,7 +96,13 @@ cd my-handoff-project
 
 The wizard asks for the project name, sample content, JavaScript or
 TypeScript, an optional Vercel setup, and optional Figma credentials. It
-creates the starter files and installs `handoff-app` in the project.
+creates the starter files, an `AGENTS.md` for coding agents, and installs
+`handoff-app` in the project. To run it without questions, use
+`npx handoff-app init --yes --name my-design-system`.
+
+The package ships an agent skill in `skills/handoff/`. It has recipes for a
+new project, an existing React, Vue or Angular app, MCP and publishing. Copy
+it into a repository with `npx handoff-app eject:skill`.
 
 Use the generated npm scripts. They run the project version of `handoff-app`,
 so local development and CI use the same version:
@@ -1352,6 +1358,7 @@ export default defineScreenTools(({ collections, docs }) => {
 | `npx handoff-app make:screen <id>` | Create a screen with a collection, a tool and a layout |
 | `npx handoff-app scaffold` | Create catalog item stubs for fetched Figma components |
 | `npx handoff-app eject:config` | Write the default config to the working directory |
+| `npx handoff-app eject:skill` | Copy the Handoff agent skill into `.claude/skills/handoff/` |
 
 Every command except `init` accepts `-c, --config`, `--profile`, `-d, --debug`,
 and `-f, --force`. `publish` and `checkout` also accept `--dry-run`, and
