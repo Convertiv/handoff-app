@@ -26,5 +26,3 @@ field written both in the old and new spelling all come back as `manual`.
 
 `upgradeCatalog` converts every file first, then converts the compositions again with the preview
 renames, keyed by item id. An item without a literal `id` uses its directory name, as the loader does.
-
-Tests are in `test/upgrade-catalog.test.js` (`npm run test:unit`).
