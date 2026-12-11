@@ -1,9 +1,0 @@
-{
-  "tokens": {
-    "sources": [
-      { "format": "dtcg", "include": ["tokens/primitive/**/*.tokens.json"] },
-      { "format": "dtcg", "brand": "brand-a", "include": ["tokens/brands/brand-a.tokens.json"] },
-      { "format": "dtcg", "brand": "brand-b", "include": ["tokens/brands/brand-b.tokens.json"] }
-    ]
-  }
-}

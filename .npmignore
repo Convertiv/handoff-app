@@ -70,6 +70,3 @@ yarn-error.log*
 .eslintrc.json
 .prettierignore
 .vscode
-
-# unit tests and fixtures
-/test
