@@ -11,7 +11,8 @@ and this project adheres to
 This release adds support for screens. A screen is your own view in the docs
 app. It reads the design system, renders components live, stores its own data,
 and gives the AI assistant tools to work with that data. A screen runs in the
-workspace and in a registry.
+workspace and in a registry. Foundations can now come from files in the
+workspace, and coding agents get more help to find and use Handoff.
 
 ### Screens
 
@@ -41,6 +42,25 @@ workspace and in a registry.
   with `scope: 'global'`, for MCP clients. A collection with `mcp: true` gets
   list, get, create, update, and delete tools.
 
+### Foundations from workspace files
+
+* Added `tokens.sources`. Colors, typography, and effects come from DTCG token
+  files, with or without Figma. Set `brand` on a source to show the brand as a
+  color group.
+* Added the `assets` config. Icons and logos come from SVG files and
+  manifests, with or without Figma. A manifest icon can be an Iconify id. The
+  logo page shows the usage rules of the logo set.
+
+### Coding agents and MCP
+
+* Added `runtime.anonymous.mcp`. A public registry answers read-only MCP tools
+  without a token, with rate limits.
+* MCP clients get instructions on connect. They can find the endpoint from the
+  site URL through `/.well-known/ai-catalog.json`.
+* The package ships an agent skill with setup recipes. Added the `eject:skill`
+  command to copy it into a repository.
+* `init` writes an `AGENTS.md` and runs without questions with `--yes`.
+
 ### Other changes
 
 * A config change in `start` rebuilds only the components it affects. When the
@@ -51,7 +71,8 @@ workspace and in a registry.
 
 ### Upgrade
 
-* Run `db:migrate` on the registry database. It adds the `documents` table.
+* Run `db:migrate` on the registry database. It adds the `documents` table and
+  the anonymous MCP rate limits.
 * Commit `handoff/data/`. It holds the documents that screens store.
 
 ## \[2.2.0] - 2026-11-17
