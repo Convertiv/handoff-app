@@ -24,5 +24,3 @@ Reads workspace token files (`tokens.sources` in the config) into the same `toke
 fetch:           [Figma extract, when configured] → writeWorkspaceTokens → buildCustomFonts → buildStyles
 build/start/dev: syncWorkspaceTokens → (when tokens.json changed) buildCustomFonts → buildStyles → app build
 ```
-
-Tests: `test/token-sources.test.ts`, fixture in `test/fixtures/token-sources`.
