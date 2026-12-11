@@ -1,7 +1,14 @@
 import type { GetStaticProps } from 'next';
 
 import { buildAssetDownloadUrl } from '@handoff/artifacts/url';
-import { AssetDocumentationProps, buildTimeAssets, fetchDocPageMarkdown, getClientRuntimeConfig } from '../../components/util';
+import {
+  AssetDocumentationProps,
+  buildTimeAssets,
+  fetchDocPageMarkdown,
+  getClientRuntimeConfig,
+  getLogoGuidelines,
+  type LogoGuidelinesProps,
+} from '../../components/util';
 import { useCollectionAssets } from '../../components/util/useCollectionAssets';
 
 import { Download } from 'lucide-react';
@@ -43,11 +50,20 @@ export const getStaticProps: GetStaticProps = async () => {
       ...(await fetchDocPageMarkdown('docs/foundations/', 'logo', `/foundations`)).props,
       config: getClientRuntimeConfig(),
       assets: buildTimeAssets(),
+      logoGuidelines: getLogoGuidelines(),
     },
   };
 };
 
-const LogoPage = ({ content, menu, metadata, current, config, assets }: AssetDocumentationProps) => {
+const LogoPage = ({
+  content,
+  menu,
+  metadata,
+  current,
+  config,
+  assets,
+  logoGuidelines,
+}: AssetDocumentationProps & { logoGuidelines?: LogoGuidelinesProps | null }) => {
   // Workspace/static uses build-time props; registry hydrates from the docs read API.
   const logos = useCollectionAssets('logos', assets?.logos);
   return (
@@ -75,6 +91,7 @@ const LogoPage = ({ content, menu, metadata, current, config, assets }: AssetDoc
           <DisplayLogo logo={logo} content={config?.app?.client} key={logo.path} />
         ))}
       </div>
+      {logoGuidelines && <LogoGuidelines guidelines={logoGuidelines} />}
       <hr />
       <hr />
       <div className="prose">
@@ -85,4 +102,42 @@ const LogoPage = ({ content, menu, metadata, current, config, assets }: AssetDoc
     </Layout>
   );
 };
+
+/** Usage rules from a workspace logo manifest (`assets.logos.manifest`). */
+const LogoGuidelines = ({ guidelines }: { guidelines: LogoGuidelinesProps }) => (
+  <div className="mb-8 flex flex-col gap-6">
+    <HeadersType.H2>Logo Usage</HeadersType.H2>
+    {guidelines.description && <p className="leading-relaxed text-gray-600 dark:text-gray-300">{guidelines.description}</p>}
+    {(guidelines.clearSpace || guidelines.minWidth) && (
+      <dl className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        {guidelines.clearSpace && (
+          <div className="flex flex-col gap-2">
+            <dt className="font-medium">Clear space</dt>
+            <dd className="leading-relaxed text-gray-600 dark:text-gray-300">{guidelines.clearSpace}</dd>
+          </div>
+        )}
+        {guidelines.minWidth && (
+          <div className="flex flex-col gap-2">
+            <dt className="font-medium">Minimum width</dt>
+            <dd className="leading-relaxed text-gray-600 dark:text-gray-300">{guidelines.minWidth}</dd>
+          </div>
+        )}
+      </dl>
+    )}
+    {guidelines.donts.length > 0 && (
+      <div className="flex flex-col gap-3">
+        <p className="font-medium">Don&apos;t</p>
+        <ul className="flex flex-col gap-3">
+          {guidelines.donts.map((rule) => (
+            <li key={rule} className="flex flex-row gap-4">
+              <img src={`${process.env.HANDOFF_APP_BASE_PATH ?? ''}/assets/images/x-circle.svg`} alt="Don't" className="h-6 w-6" />
+              <span className="leading-normal text-gray-500">{rule}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+  </div>
+);
+
 export default LogoPage;

@@ -33,7 +33,7 @@ export const createDocumentationObject = async (handoff: Handoff): Promise<Hando
   };
 };
 
-const writeAssets = async (handoff: Handoff, assets: HandoffTypes.IAssetObject[], type: 'logos' | 'icons') => {
+export const writeAssets = async (handoff: Handoff, assets: HandoffTypes.IAssetObject[], type: 'logos' | 'icons') => {
   const assetPath = path.join(getAPIPath(handoff), 'assets');
   if (!fs.existsSync(assetPath)) fs.mkdirSync(assetPath, { recursive: true });
   // write json file
@@ -50,7 +50,7 @@ const writeAssets = async (handoff: Handoff, assets: HandoffTypes.IAssetObject[]
  * The sprite is written to public/api/icons-sprite.svg
  * A manifest file is also written to public/api/icons-sprite-manifest.json
  */
-const writeSvgSprite = async (handoff: Handoff, icons: HandoffTypes.IAssetObject[]) => {
+export const writeSvgSprite = async (handoff: Handoff, icons: HandoffTypes.IAssetObject[]) => {
   if (!icons || icons.length === 0) {
     Logger.warn('No icons found to generate sprite');
     return;

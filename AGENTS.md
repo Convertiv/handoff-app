@@ -46,7 +46,7 @@ Formatting: Prettier (config in `package.json`: 140 cols, single quotes, `es5` t
 
 ### Main flows
 
-- **fetch**: `src/pipeline` — Figma auth → extract → fonts → token transformers; output goes to the working directory's `exported/`.
+- **fetch**: `src/pipeline` — Figma auth → extract → workspace icons/logos (`src/workspace-assets`) → fonts → token transformers; output goes to the working directory's `exported/`. `build`/`start`/`dev` also run the workspace icons/logos step.
 - **build/start**: `src/config` loads `handoff.config.*` + profile sidecar + env, then `initRuntimeConfig()` normalizes catalog declarations (`src/catalog`) into component/pattern records; `src/transformers` builds previews with Vite/esbuild per renderer (React, Handlebars, CSF); `src/cache` skips unchanged components (`.handoff/.cache/build-cache.json`, bypass with `--force`); `src/app-builder` builds the app (static → `out/static`, registry → `out/registry`, `--package vercel` → `.vercel/output`). Watch mode uses chokidar + a WebSocket reload server with diff-aware rebuilds.
 - **publish/checkout**: `src/registry` (`publish/`, `checkout/`, `transfer.ts`, `tokens/`, `assets/`, `auth/`) against the registry API in `src/app/lib/registry-api`. Storage is abstracted by `src/store` (filesystem vs. registry implementations of the same interfaces). Asset blobs go through a pluggable storage provider; email and AI providers are also pluggable custom server modules (`handoff-app/providers`).
 - **Migrations**: SQL in `drizzle/` ships with the package and is applied by `handoff-app db:migrate`.

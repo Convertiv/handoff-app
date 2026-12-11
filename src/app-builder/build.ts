@@ -23,6 +23,7 @@ import { SCREENS_GENERATED_FILES } from '../screens/build/generate';
 import { generateDefaultPages, generateNavShell } from './nav-shell';
 import { generateAppScreens, screenPackages, watchScreens } from './screens';
 import { getAppPath, syncPublicFiles } from './paths';
+import { applyWorkspaceAssets } from '../workspace-assets';
 import { materializeDocsReadModel, validateReferencedArtifacts } from './static-export';
 import { getVercelOutputPath, writeRegistryVercelOutput, writeStaticVercelOutput } from './vercel-output';
 import {
@@ -411,6 +412,9 @@ const buildApp = async (
   skipComponents = skipComponents ?? false;
   // Perform cleanup
   await cleanupAppDirectory(handoff);
+
+  // Workspace icons and logos (`assets` config) go into the same outputs as the Figma export.
+  await applyWorkspaceAssets(handoff);
 
   // Build components, then patterns (patterns depend on component output)
   if (!skipComponents) {
@@ -920,6 +924,7 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
   // Build the shared/global artifacts first so component/pattern preview HTML references them only
   // when present, then process components. The build cache skips the components whose files did not
   // change.
+  await applyWorkspaceAssets(handoff);
   await buildMainJS(handoff);
   await buildMainCss(handoff);
   await processComponents(handoff);
@@ -1006,6 +1011,7 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
  */
 export const devApp = async (handoff: Handoff): Promise<void> => {
   await syncWorkspaceTokens(handoff);
+  await applyWorkspaceAssets(handoff);
   // Prepare app
   const appPath = await initializeProjectApp(handoff);
 

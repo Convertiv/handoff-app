@@ -22,6 +22,7 @@ README section before you use a recipe.
 **Foundations**
 
 - [Brand tokens from DTCG files](#brand-tokens-from-dtcg-files)
+- [Icons and logos from files](#icons-and-logos-from-files)
 
 **Profiles**
 
@@ -551,6 +552,73 @@ Run `npm run start`. The Colors page shows the groups `Brand-a` and `Brand-b`,
 each with the subgroups `Accent` and `Semantic`, and the primitive groups.
 `{accent.500}` resolves inside its own brand. `{color.neutral.100}` resolves to
 the shared primitive.
+
+### Icons and logos from files
+
+Use this setup when the icons and logos of the design system live in the
+workspace, not in Figma. See
+[Icons and logos from files](README.md#icons-and-logos-from-files) in the
+README.
+
+```text
+handoff/
+  handoff.config.ts
+  icons/
+    catalog.json
+    arrow-right.svg
+    circle.svg
+  logos/
+    logo-set.json
+    mark-mono.svg
+```
+
+`handoff.config.ts`:
+
+```ts
+import { defineConfig } from 'handoff-app';
+
+export default defineConfig({
+  assets: {
+    icons: { dir: 'icons', manifest: 'icons/catalog.json' },
+    logos: { dir: 'logos', manifest: 'logos/logo-set.json' },
+  },
+});
+```
+
+`icons/catalog.json` is a list. Each entry gives one SVG source: `file`
+(relative to `icons.dir`), `svg` (inline markup), or `iconify` (an Iconify id).
+A file in `icons/` that no entry names is an icon too:
+
+```json
+[
+  { "id": "circle", "name": "Circle", "file": "circle.svg", "group": "Shapes", "tags": ["round"], "description": "Marks a status." },
+  { "id": "home", "name": "Home", "iconify": "mdi:home", "group": "Navigation", "tags": ["house"] }
+]
+```
+
+`logos/logo-set.json` holds the usage rules and the variants. `background` is
+`light`, `dark`, or a CSS color. The logo page shows each variant on its
+background:
+
+```json
+{
+  "name": "Acme",
+  "description": "The Acme wordmark and its variants.",
+  "clearSpace": "Keep space equal to the mark's height on all sides.",
+  "minWidth": "64px",
+  "donts": ["Do not stretch the logo.", "Do not recolor the logo."],
+  "variants": [
+    { "id": "acme-primary", "name": "Acme Primary", "file": "acme-primary.svg", "background": "light", "description": "Use on light backgrounds." },
+    { "id": "acme-reversed", "name": "Acme Reversed", "file": "acme-reversed.svg", "background": "dark", "description": "Use on dark backgrounds." }
+  ]
+}
+```
+
+Handoff also reads these older field names: `source.iconifyId`, `category`
+(for `group`), `usage` (for `description`), `clearspace`, and `doNot`.
+
+Run `npx handoff-app start` and open `/foundations/icons` and
+`/foundations/logo`.
 
 ## Profiles
 

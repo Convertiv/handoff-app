@@ -296,6 +296,7 @@ scalars, `null`, and functions replace the default.
 | `entries.scss`, `entries.js` | Global stylesheet and script that Handoff builds and loads into every preview |
 | `integrations.figma` | Figma file and token. See [Figma foundations](#figma-foundations). |
 | `tokens.sources` | Token files in the workspace that foundations come from. See [Token files](#token-files). |
+| `assets` | Icons and logos from workspace files. See [Icons and logos from files](#icons-and-logos-from-files). |
 | `exportsOutputDirectory` | Directory for fetched foundations. The default is `exported`. |
 | `sitesOutputDirectory` | Directory for build output. The default is `out`. |
 | `runtime.mode` | `workspace` (default) or `registry` |
@@ -648,6 +649,41 @@ connection, `fetch` reads only the token files and does not ask for Figma
 values.
 
 `start` reads the token files once. Restart it after you change them.
+
+### Icons and logos from files
+
+Icons and logos can come from files in the workspace instead of, or beside,
+the Figma file. Use this when the icons and logos live in code. The Figma
+token is not necessary.
+
+```ts
+assets: {
+  icons: { dir: 'icons', manifest: 'icons/catalog.json' },
+  logos: { dir: 'logos', manifest: 'logos/logo-set.json' },
+},
+```
+
+- `icons.dir`: each `.svg` file is one icon. The file name is the id.
+- `icons.manifest`: a list of icons with names, groups, tags, and
+  descriptions. An entry gives its SVG as `file`, `svg`, or `iconify`.
+- `logos.dir`: each `.svg` file is one logo variant.
+- `logos.manifest`: the variants and the usage rules of the logo set: clear
+  space, minimum width, and things not to do. The logo page shows the rules.
+
+`fetch`, `build`, `start`, and `dev` add these assets to the Figma assets. They
+write the same outputs as `fetch`: the `assets` in `exported/tokens.json`,
+`public/api/assets`, the icon sprite, and `icons.zip` and `logos.zip`. The
+icon and logo pages and `publish assets` use these outputs. If a workspace
+asset and a Figma asset have the same id, the workspace asset is used.
+
+An `iconify` entry is an [Iconify](https://iconify.design) id, for example
+`mdi:home`. Handoff reads the icon from an installed `@iconify-json/<prefix>`
+or `@iconify/json` package. If no package has the icon, Handoff gets it from
+the Iconify API and keeps a copy in `.handoff/.cache/iconify`. To stop the
+network request, set `assets.icons.iconify.fetch` to `false`.
+
+[Icons and logos from files](RECIPES.md#icons-and-logos-from-files) in the
+recipes shows both manifest formats.
 
 ## Running the workspace
 

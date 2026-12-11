@@ -3,6 +3,7 @@ import Handoff from '..';
 import buildApp from '../app-builder';
 import { getTokenSources, writeWorkspaceTokens } from '../token-sources';
 import { Logger } from '../utils/logger';
+import { applyWorkspaceAssets } from '../workspace-assets';
 import { figmaExtract, resolveFigmaConnection, validateFigmaAuth } from './figma';
 import { buildCustomFonts, buildStyles } from './styles';
 import { validateHandoffRequirements } from './validation';
@@ -18,9 +19,10 @@ export { buildPatterns } from './patterns';
  * 2. Validate/prompt for Figma auth, unless workspace token sources are configured and Figma is not
  * 3. Extract data from Figma
  * 4. Merge workspace token sources (`tokens.sources`) into the documentation object
- * 5. Build custom fonts
- * 6. Build design token styles
- * 7. Optionally build the documentation app
+ * 5. Add the workspace icons and logos (`assets` config)
+ * 6. Build custom fonts
+ * 7. Build design token styles
+ * 8. Optionally build the documentation app
  */
 const pipeline = async (handoff: Handoff, build?: boolean) => {
   if (!handoff.config) {
@@ -42,6 +44,7 @@ const pipeline = async (handoff: Handoff, build?: boolean) => {
   if (tokenSources.length > 0) {
     documentationObject = (await writeWorkspaceTokens(handoff, documentationObject)).documentationObject;
   }
+  await applyWorkspaceAssets(handoff);
   await buildCustomFonts(handoff, documentationObject);
   await buildStyles(handoff, documentationObject);
   // await buildComponents(handoff);
