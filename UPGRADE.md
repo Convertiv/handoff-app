@@ -94,6 +94,32 @@ entries: { scss: 'styles/main.scss' }
 
 Each path can name one item directory or a collection of item directories. Global `entries.js` and `entries.scss` still work.
 
+#### Convert declarations automatically
+
+`upgrade:catalog` converts declarations that use the prerelease helpers (`defineReactComponent`, `defineHandlebarsComponent`, `defineCsfComponent`, `defineComponent`, and `definePattern`).
+It applies the steps in [Replace declaration helpers](#replace-declaration-helpers) and [Export previews](#export-previews), and keeps the rest of each file as written.
+It needs the `typescript` package in the project.
+
+1. List the files that need converting. The command writes nothing:
+
+   ```bash
+   npx handoff-app upgrade:catalog --check
+   ```
+
+2. Convert them:
+
+   ```bash
+   npx handoff-app upgrade:catalog
+   ```
+
+3. Convert by hand the files that the command reports. The command does not change these files.
+   For example, it cannot convert previews that the declaration builds at run time, such as with a spread or `map`.
+4. Do the checks that the command lists, such as removed types that a file still imports.
+
+The command searches the working directory for `*.handoff.*` files. Give files or directories to limit it: `npx handoff-app upgrade:catalog components/button`.
+When a preview key changes, such as `default` to `Default`, compositions converted in the same run follow the change.
+It does not convert legacy filenames, JSON declarations, or `entries` in the project config. Do those steps by hand.
+
 #### Convert declaration files
 
 Use `<name>.handoff.ts`, `<name>.handoff.js`, or `<name>.handoff.cjs`.

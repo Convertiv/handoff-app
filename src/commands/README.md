@@ -14,6 +14,7 @@ commands/
 ├── make/         # make:page, make:component
 ├── scaffold/     # scaffold (interactive component scaffolding)
 ├── start/        # start (dev server with watchers)
+├── upgrade/      # upgrade:catalog (converts prerelease declarations; logic in src/upgrade)
 ├── validate/     # validate:components
 ├── index.ts      # Aggregates all commands
 ├── types.ts      # SharedArgs interface
