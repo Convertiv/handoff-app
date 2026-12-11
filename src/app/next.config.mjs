@@ -59,6 +59,16 @@ const nextConfig = {
     handoffBuildTarget === 'registry'
       ? { '**': ['**/export-detail.json', '**/.next/export/**', '**/.next/cache/**'] }
       : undefined,
+  // MCP discovery (SEP-2127): the AI Catalog lives at the site root and links to the Server Card at
+  // `/api/mcp/server-card/`. A static export has no API routes. An app under a base path does not own
+  // the site root, so it serves only the Server Card.
+  ...(handoffBuildTarget !== 'static' && !resolveBasePath('%HANDOFF_APP_BASE_PATH%')
+    ? {
+        async rewrites() {
+          return [{ source: '/.well-known/ai-catalog.json', destination: '/api/ai-catalog/' }];
+        },
+      }
+    : {}),
   reactStrictMode: true,
   pageExtensions: ['js', 'jsx', 'ts', 'tsx'],
   trailingSlash: true,

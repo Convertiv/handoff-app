@@ -27,7 +27,7 @@ import type { McpPrincipal, McpTool } from './tool';
  */
 
 /** Version of the MCP surface itself, reported in `initialize`. Bump when a tool contract changes. */
-const MCP_SERVER_VERSION = '2.3.0';
+export const MCP_SERVER_VERSION = '2.3.0';
 
 const tools = [...componentTools, ...customPreviewTools, ...tokenTools, ...pageTools];
 
@@ -85,13 +85,18 @@ export const createMcpServer = ({
     {
       capabilities: { tools: {} },
       instructions:
-        'Design-system knowledge for this project. Before writing UI code, find an existing component ' +
-        'with handoff_search_components and read it with handoff_get_component. Take colors, typography ' +
-        'and spacing from handoff_get_tokens instead of inventing values. Search documentation with ' +
-        'handoff_search_pages and read a page with handoff_get_page. Where custom preview tools are ' +
-        'listed, save a new state of a component with handoff_create_custom_preview, writing its args ' +
-        'against `argsSchema` from handoff_get_component. Tools named after a screen read and change that ' +
-        "screen's data; prefer them when the question is about what the reader has open on the screen.",
+        "This server holds the project's design system: components, design tokens and documentation " +
+        'pages. Use it before you write UI code. (1) Start with handoff_search_components; with no ' +
+        'arguments it lists every component. Read a candidate with handoff_get_component for its props, ' +
+        '`argsSchema`, previews and shouldDo / shouldNotDo guidance, and with handoff_get_component_source ' +
+        'for how to import it. (2) Take colors, typography and spacing from handoff_get_tokens. Do not ' +
+        'invent values. (3) Compose only from catalog components. If none fits, say so; do not write a ' +
+        'lookalike. (4) Read guidelines with handoff_search_pages and handoff_get_page. (5) Before you ' +
+        'hand off, check each component you used against its `argsSchema` and guidance, and name the ' +
+        'components you used. Where custom preview tools are listed, save a new state of a component ' +
+        'with handoff_create_custom_preview, writing its args against `argsSchema`. Tools named after a ' +
+        "screen read and change that screen's data; prefer them when the question is about what the " +
+        'reader has open on the screen.',
     }
   );
 
