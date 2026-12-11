@@ -26,16 +26,22 @@ export enum SlotType {
   ANY = 'any',
 }
 
+/**
+ * A slot type as declared in a catalog item: a `SlotType` member or its string value, so
+ * `type: 'text'` type-checks in a declaration's `properties` the same as `type: SlotType.TEXT`.
+ */
+export type SlotTypeValue = SlotType | `${SlotType}`;
+
 export interface SlotMetadata {
   id?: string;
   name: string;
   description: string;
   generic: string;
   default?: string | number | boolean | object | any[] | null;
-  type: SlotType;
+  type: SlotTypeValue;
   // used if type is array
   items?: {
-    type: SlotType;
+    type: SlotTypeValue;
     properties?: { [key: string]: SlotMetadata };
   };
   // Used if type is object

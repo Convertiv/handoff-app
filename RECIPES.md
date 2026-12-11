@@ -21,6 +21,7 @@ README section before you use a recipe.
 
 **Foundations**
 
+- [Brand tokens from DTCG files](#brand-tokens-from-dtcg-files)
 - [Icons and logos from files](#icons-and-logos-from-files)
 
 **Profiles**
@@ -57,6 +58,7 @@ README section before you use a recipe.
 
 - [Connect a client by hand](#connect-a-client-by-hand)
 - [Turn off MCP](#turn-off-mcp)
+- [Public registry: MCP reads without a token](#public-registry-mcp-reads-without-a-token)
 
 **Screens**
 
@@ -508,6 +510,48 @@ export default defineCatalogItem({
 ---
 
 ## Foundations
+
+### Brand tokens from DTCG files
+
+Two brands share primitive tokens. Each brand file has its own palette and
+semantic colors that point at it.
+
+```text
+design-system/tokens/
+├─ primitive/color.tokens.json
+├─ brands/brand-a.tokens.json
+└─ brands/brand-b.tokens.json
+```
+
+```json
+// brands/brand-a.tokens.json
+{
+  "accent": { "$type": "color", "500": { "$value": "#6366f1" } },
+  "semantic": {
+    "$type": "color",
+    "primary": { "$value": "{accent.500}" },
+    "surface": { "$value": "{color.neutral.100}" }
+  }
+}
+```
+
+```ts
+// handoff.config.ts
+export default defineConfig({
+  tokens: {
+    sources: [
+      { format: 'dtcg', include: ['design-system/tokens/primitive/**/*.tokens.json'] },
+      { format: 'dtcg', brand: 'brand-a', include: ['design-system/tokens/brands/brand-a.tokens.json'] },
+      { format: 'dtcg', brand: 'brand-b', include: ['design-system/tokens/brands/brand-b.tokens.json'] },
+    ],
+  },
+});
+```
+
+Run `npm run start`. The Colors page shows the groups `Brand-a` and `Brand-b`,
+each with the subgroups `Accent` and `Semantic`, and the primitive groups.
+`{accent.500}` resolves inside its own brand. `{color.neutral.100}` resolves to
+the shared primitive.
 
 ### Icons and logos from files
 
@@ -1163,6 +1207,10 @@ Notes:
 - Keep the trailing slash. `/api/mcp` answers with a 308 redirect.
 - A workspace endpoint, `http://localhost:3000/api/mcp/`, needs no
   `Authorization` header.
+- A client that supports MCP discovery needs only the site URL. It reads
+  `/.well-known/ai-catalog.json`, then the Server Card at
+  `/api/mcp/server-card/`, which gives the endpoint and says if a token is
+  needed.
 
 ### Turn off MCP
 
@@ -1176,6 +1224,36 @@ Notes:
 
 - This value is baked at build time. Rebuild a deployed registry after you
   change it.
+
+### Public registry: MCP reads without a token
+
+Use this for a sample or open-source design system that anyone can try.
+
+```ts
+runtime: {
+  mode: 'registry',
+  anonymous: {
+    mcp: true,
+    requestsPerMinute: 60, // per client address
+    requestsPerDay: 10000, // for the whole deployment
+  },
+},
+```
+
+Notes:
+
+- A caller without a credential gets the read-only tools only. Tools that write
+  still need a token with a write scope.
+- A request that sends a credential takes the token path. A bad token gets
+  `401`. It does not fall back to anonymous access.
+- Too many requests get `429` with `Retry-After`. The counters are in the
+  registry database, so every instance shares them.
+- To pause anonymous access without a rebuild, set
+  `HANDOFF_ANONYMOUS_DISABLED=true` on the host. Anonymous calls then get `401`.
+- The `anonymous` block is baked at build time. Run `db:migrate` before you
+  deploy: it adds the rate-limit buckets.
+- The per-address limit trusts `x-forwarded-for`. Vercel sets this header. On
+  another host, put a proxy in front that sets it.
 
 ---
 

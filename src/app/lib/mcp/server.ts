@@ -27,7 +27,7 @@ import type { McpPrincipal, McpTool } from './tool';
  */
 
 /** Version of the MCP surface itself, reported in `initialize`. Bump when a tool contract changes. */
-const MCP_SERVER_VERSION = '2.3.0';
+export const MCP_SERVER_VERSION = '2.3.0';
 
 const tools = [...componentTools, ...customPreviewTools, ...tokenTools, ...pageTools];
 
@@ -38,6 +38,9 @@ const toolsByName = new Map(
 );
 
 const isOffered = (tool: McpTool): boolean => !tool.registryOnly || getServerRuntimeConfig().mode === 'registry';
+
+/** An anonymous caller gets the tools that declare themselves read-only, and nothing else. */
+const isReadOnly = (tool: McpTool): boolean => tool.definition.annotations?.readOnlyHint === true;
 
 type ValidatedTool = McpTool & { validate: ReturnType<AjvJsonSchemaValidator['getValidator']> };
 
@@ -52,41 +55,59 @@ const withValidator = (tool: McpTool): ValidatedTool => {
 /**
  * @param screenId - The screen of the assistant's page context. Its `screen`-scoped tools are listed
  * only then; external MCP clients pass none and see global screen tools only.
+ * @param anonymous - The caller presented no credential (a public registry). It is offered read-only
+ * built-in tools and no screen tools, and a call to anything else is answered as not found.
  */
-export const createMcpServer = ({ principal, screenId }: { principal: McpPrincipal; screenId?: string }): Server => {
+export const createMcpServer = ({
+  principal,
+  screenId,
+  anonymous = false,
+}: {
+  principal: McpPrincipal;
+  screenId?: string;
+  anonymous?: boolean;
+}): Server => {
+  const offered = (tool: McpTool): boolean => isOffered(tool) && (!anonymous || isReadOnly(tool));
   let screenTools: Promise<Map<string, ValidatedTool>> | null = null;
   const loadScreenTools = (): Promise<Map<string, ValidatedTool>> =>
-  (screenTools ??= createScreenMcpTools({ principal, screenId, isRegistry: getServerRuntimeConfig().mode === 'registry' })
-    .then((list) => new Map(list.map((tool) => [tool.definition.name, withValidator(tool)])))
-    .catch((error) => {
-      // Docs tools keep working when a screen's tools cannot load.
-      console.error('Screen tools could not be loaded.', error);
-      return new Map<string, ValidatedTool>();
-    }));
+    anonymous
+      ? Promise.resolve(new Map<string, ValidatedTool>())
+      : (screenTools ??= createScreenMcpTools({ principal, screenId, isRegistry: getServerRuntimeConfig().mode === 'registry' })
+          .then((list) => new Map(list.map((tool) => [tool.definition.name, withValidator(tool)])))
+          .catch((error) => {
+            // Docs tools keep working when a screen's tools cannot load.
+            console.error('Screen tools could not be loaded.', error);
+            return new Map<string, ValidatedTool>();
+          }));
 
   const server = new Server(
     { name: 'handoff', version: MCP_SERVER_VERSION },
     {
       capabilities: { tools: {} },
       instructions:
-        'Design-system knowledge for this project. Before writing UI code, find an existing component ' +
-        'with handoff_search_components and read it with handoff_get_component. Take colors, typography ' +
-        'and spacing from handoff_get_tokens instead of inventing values. Search documentation with ' +
-        'handoff_search_pages and read a page with handoff_get_page. Where custom preview tools are ' +
-        'listed, save a new state of a component with handoff_create_custom_preview, writing its args ' +
-        'against `argsSchema` from handoff_get_component. Tools named after a screen read and change that ' +
-        "screen's data; prefer them when the question is about what the reader has open on the screen.",
+        "This server holds the project's design system: components, design tokens and documentation " +
+        'pages. Use it before you write UI code. (1) Start with handoff_search_components; with no ' +
+        'arguments it lists every component. Read a candidate with handoff_get_component for its props, ' +
+        '`argsSchema`, previews and shouldDo / shouldNotDo guidance, and with handoff_get_component_source ' +
+        'for how to import it. (2) Take colors, typography and spacing from handoff_get_tokens. Do not ' +
+        'invent values. (3) Compose only from catalog components. If none fits, say so; do not write a ' +
+        'lookalike. (4) Read guidelines with handoff_search_pages and handoff_get_page. (5) Before you ' +
+        'hand off, check each component you used against its `argsSchema` and guidance, and name the ' +
+        'components you used. Where custom preview tools are listed, save a new state of a component ' +
+        'with handoff_create_custom_preview, writing its args against `argsSchema`. Tools named after a ' +
+        "screen read and change that screen's data; prefer them when the question is about what the " +
+        'reader has open on the screen.',
     }
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...tools.filter(isOffered), ...(await loadScreenTools()).values()].map((tool) => tool.definition),
+    tools: [...tools.filter(offered), ...(await loadScreenTools()).values()].map((tool) => tool.definition),
   }));
 
   // Unknown tools and invalid arguments are tool errors, so the agent can read them and retry.
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const builtIn = toolsByName.get(params.name);
-    const tool = builtIn && isOffered(builtIn) ? builtIn : (await loadScreenTools()).get(params.name);
+    const tool = builtIn && offered(builtIn) ? builtIn : (await loadScreenTools()).get(params.name);
     if (!tool) {
       return fail(`Tool "${params.name}" was not found.`);
     }

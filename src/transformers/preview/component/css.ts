@@ -42,6 +42,9 @@ const buildCssBundle = async ({
 }): Promise<void> => {
   // Store the current NODE_ENV value
   const oldNodeEnv = process.env.NODE_ENV;
+  // Library mode turns off CSS code splitting, and Vite then rejects a CSS file as a build input.
+  // A plain `.css` entry is compiled through a Sass entry that `@use`s it, which inlines it.
+  const cssWrapper = path.extname(entry) === '.css' ? await writeCssWrapperEntry(entry, outputPath, outputFilename) : undefined;
   try {
     let viteConfig: InlineConfig = {
       ...viteBaseConfig,
@@ -52,7 +55,7 @@ const buildCssBundle = async ({
         minify: false,
         rollupOptions: {
           input: {
-            style: entry,
+            style: cssWrapper ?? entry,
           },
           output: {
             // TODO: This was an edge case where we needed to output a different filename for the CSS file
@@ -94,6 +97,9 @@ const buildCssBundle = async ({
     Logger.error(`Failed to build CSS for "${entry}"`);
     throw e;
   } finally {
+    if (cssWrapper) {
+      await fs.remove(cssWrapper);
+    }
     // Restore the original NODE_ENV value
     if (oldNodeEnv === 'development' || oldNodeEnv === 'production' || oldNodeEnv === 'test') {
       (process.env as any).NODE_ENV = oldNodeEnv;
@@ -101,6 +107,13 @@ const buildCssBundle = async ({
       delete (process.env as any).NODE_ENV;
     }
   }
+};
+
+/** A Sass entry that inlines one plain `.css` file, so the file can be a Vite build input. */
+const writeCssWrapperEntry = async (entry: string, outputPath: string, outputFilename: string): Promise<string> => {
+  const wrapperPath = path.resolve(outputPath, `.${path.basename(outputFilename, path.extname(outputFilename))}.css-entry.scss`);
+  await fs.outputFile(wrapperPath, `@use '${entry.split(path.sep).join('/')}';\n`);
+  return wrapperPath;
 };
 
 const STYLE_SOURCE_EXTENSIONS = new Set(['.scss', '.sass', '.css']);

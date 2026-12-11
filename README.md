@@ -96,7 +96,13 @@ cd my-handoff-project
 
 The wizard asks for the project name, sample content, JavaScript or
 TypeScript, an optional Vercel setup, and optional Figma credentials. It
-creates the starter files and installs `handoff-app` in the project.
+creates the starter files, an `AGENTS.md` for coding agents, and installs
+`handoff-app` in the project. To run it without questions, use
+`npx handoff-app init --yes --name my-design-system`.
+
+The package ships an agent skill in `skills/handoff/`. It has recipes for a
+new project, an existing React, Vue or Angular app, MCP and publishing. Copy
+it into a repository with `npx handoff-app eject:skill`.
 
 Use the generated npm scripts. They run the project version of `handoff-app`,
 so local development and CI use the same version:
@@ -289,6 +295,7 @@ scalars, `null`, and functions replace the default.
 | `catalog.include` | Catalog directories. See [Registration](#registration). |
 | `entries.scss`, `entries.js` | Global stylesheet and script that Handoff builds and loads into every preview |
 | `integrations.figma` | Figma file and token. See [Figma foundations](#figma-foundations). |
+| `tokens.sources` | Token files in the workspace that foundations come from. See [Token files](#token-files). |
 | `assets` | Icons and logos from workspace files. See [Icons and logos from files](#icons-and-logos-from-files). |
 | `exportsOutputDirectory` | Directory for fetched foundations. The default is `exported`. |
 | `sitesOutputDirectory` | Directory for build output. The default is `out`. |
@@ -297,6 +304,7 @@ scalars, `null`, and functions replace the default.
 | `runtime.registryConnection` | Registry URL and token of a connected workspace |
 | `runtime.registry` | Registry database, asset storage, and email. See [Registry](#registry). |
 | `runtime.mcp` | MCP endpoint on or off. See [MCP](#mcp). |
+| `runtime.anonymous` | MCP reads without a token on a public registry. See [MCP](#mcp). |
 | `runtime.ai` | AI assistant. See [AI assistant](#ai-assistant). |
 | `hooks` | Build hooks, documented in [docs/api.md](docs/api.md) |
 
@@ -318,7 +326,7 @@ Some settings change the shape of the build. These settings are baked, so a
 change to a deployed registry needs a rebuild:
 
 - `runtime.mode`
-- `runtime.mcp`
+- `runtime.mcp` and `runtime.anonymous`
 - `runtime.ai.enabled`
 - The database driver
 - The asset storage provider and the email provider
@@ -606,6 +614,41 @@ integrations: {
   },
 },
 ```
+
+### Token files
+
+Foundations can also come from Design Tokens Community Group (DTCG) files in
+the workspace. Use this when the design system is defined in code, for example a
+theme that a script compiles to DTCG. Set `tokens.sources`:
+
+```ts
+tokens: {
+  sources: [
+    { format: 'dtcg', include: ['design-system/tokens/**/*.tokens.json'] },
+  ],
+},
+```
+
+- `include` and `exclude` are glob patterns, relative to the working directory.
+- Colors go to the Colors page, `typography` composites to the Typography page,
+  and `shadow` tokens to the Effects page. Other types are not shown.
+- Aliases such as `{color.blue.600}` resolve. An alias looks in its own source
+  first, then in sources without a brand, then in the other sources.
+- The token path gives the group: `color.blue.600` is in the group `blue`. A
+  first segment that repeats the type (`color`, `typography`) is removed.
+- Set `brand` on a source to make the brand the top group:
+  `{ format: 'dtcg', brand: 'brand-a', include: [...] }` shows `brand-a` with a
+  subgroup for each token group.
+
+`build`, `start`, and `dev` read the files into `exported/tokens.json` and
+generate the CSS and Sass files. They need no Figma connection. `fetch` and
+`publish tokens` read them too. When Figma is also configured, `fetch` merges
+the Figma foundations with the token files. A token from a file replaces a Figma
+token with the same reference, for example `color-blue-600`. Without a Figma
+connection, `fetch` reads only the token files and does not ask for Figma
+values.
+
+`start` reads the token files once. Restart it after you change them.
 
 ### Icons and logos from files
 
@@ -976,7 +1019,9 @@ the registry stores it as a component or as a pattern. Thus the command names
 items, not component or pattern kinds.
 
 `tokens` and `assets` run the Figma pipeline before the upload. Thus the
-[Figma credentials](#figma-foundations) must be available.
+[Figma credentials](#figma-foundations) must be available. When
+[token files](#token-files) are configured and Figma is not, `tokens` reads only
+the token files.
 
 A catalog item uploads its declared files and every other text source file in
 its directory that its last build read, such as an imported file, an Angular
@@ -1033,7 +1078,7 @@ HTTP over `POST`. There is nothing to start and no extra port.
 | Target | Endpoint | Credential |
 | --- | --- | --- |
 | Workspace (`dev` / `start`) | `http://localhost:3000/api/mcp/` | None, as with `/api/docs/*` |
-| Registry (standalone or Vercel) | `<registry url>/api/mcp/` | An access token. Read access is enough. |
+| Registry (standalone or Vercel) | `<registry url>/api/mcp/` | An access token. Read access is enough. With `runtime.anonymous.mcp`, none for read-only tools. |
 | Static site | Not available | Not applicable |
 
 Keep the trailing slash. The app sets `trailingSlash: true`, so `/api/mcp`
@@ -1043,12 +1088,28 @@ from Account → Access tokens in the registry.
 The documentation app shows its endpoint and a ready-made client config for
 Claude Code, Cursor, and VS Code behind the plug icon in the header.
 
+On connect, the server sends instructions: start with `handoff_search_components`,
+take values from `handoff_get_tokens`, compose only from catalog components, and
+check each component against its guidance before handing off.
+
+Clients can discover the endpoint from the site URL. A server build serves an
+MCP Server Card at `/api/mcp/server-card/` and an AI Catalog that links to it
+at `/.well-known/ai-catalog.json`, as the MCP Server Card extension (SEP-2127)
+describes. Both are public and hold no credential. In registry mode, the card
+says that the endpoint needs an `Authorization: Bearer` token. An app under a
+base path serves only the card, because it does not own the site root.
+
 MCP is on by default. To turn it off, set `runtime.mcp: false`. The build bakes
-this value. A build with MCP off answers 404 on the route, leaves the MCP SDK
-out of the bundle, and shows no connect control.
+this value. A build with MCP off answers 404 on the route and on the discovery
+documents, leaves the MCP SDK out of the bundle, and shows no connect control.
+
+A public registry can answer read-only tools without a token. Set
+`runtime.anonymous.mcp: true`. Anonymous calls are rate limited per address and
+per day. `HANDOFF_ANONYMOUS_DISABLED=true` pauses them without a rebuild.
 
 > **Recipes:** [Connect a client by hand](RECIPES.md#connect-a-client-by-hand) ·
-> [Turn off MCP](RECIPES.md#turn-off-mcp)
+> [Turn off MCP](RECIPES.md#turn-off-mcp) ·
+> [Public registry: MCP reads without a token](RECIPES.md#public-registry-mcp-reads-without-a-token)
 
 ## AI assistant
 
@@ -1382,6 +1443,7 @@ export default defineScreenTools(({ collections, docs }) => {
 | `npx handoff-app make:screen <id>` | Create a screen with a collection, a tool and a layout |
 | `npx handoff-app scaffold` | Create catalog item stubs for fetched Figma components |
 | `npx handoff-app eject:config` | Write the default config to the working directory |
+| `npx handoff-app eject:skill` | Copy the Handoff agent skill into `.claude/skills/handoff/` |
 
 Every command except `init` accepts `-c, --config`, `--profile`, `-d, --debug`,
 and `-f, --force`. `publish` and `checkout` also accept `--dry-run`, and

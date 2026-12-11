@@ -224,6 +224,22 @@ export interface HandoffAiConfig {
 }
 
 /**
+ * Anonymous access to a registry. Off unless `mcp` is `true`.
+ *
+ * `mcp` lets a caller without a credential use the read-only tools of `/api/mcp/`. Tools that write
+ * stay behind a token. The block is baked at build time. The deployment can pause anonymous access
+ * without a rebuild: set `HANDOFF_ANONYMOUS_DISABLED=true` and anonymous calls get `401` again.
+ */
+export interface HandoffAnonymousAccessConfig {
+  /** @default false */
+  mcp?: boolean;
+  /** Anonymous MCP requests one client address can make per minute. @default 60 */
+  requestsPerMinute?: number;
+  /** Anonymous MCP requests the whole deployment answers per UTC day. @default 10000 */
+  requestsPerDay?: number;
+}
+
+/**
  * User-facing `runtime` configuration block. A single optional block that selects the runtime
  * mode and carries mode-specific host/connection settings.
  *
@@ -243,6 +259,11 @@ export interface HandoffRuntimeConfig {
    * @default true
    */
   mcp?: boolean;
+  /**
+   * Access without a credential, for a public registry. Registry mode only; a workspace is already
+   * open. See {@link HandoffAnonymousAccessConfig}.
+   */
+  anonymous?: HandoffAnonymousAccessConfig;
   /** The docs AI assistant. Omit the block to leave it out of the build. See {@link HandoffAiConfig}. */
   ai?: HandoffAiConfig;
   /** Workspace-mode settings. */
@@ -313,6 +334,34 @@ export interface ConfigIntegrations {
   };
 }
 
+/** A set of workspace token files that foundations are read from. */
+export interface TokenSource {
+  /** The file format. Only Design Tokens Community Group (DTCG) JSON is supported. */
+  format: 'dtcg';
+  /**
+   * Glob patterns, relative to the working directory, that select the token files.
+   * @example ["design-system/tokens/**\/*.tokens.json"]
+   */
+  include: string[];
+  /** Glob patterns, relative to the working directory, that remove files from `include`. */
+  exclude?: string[];
+  /**
+   * The brand that these tokens belong to. The brand becomes the top group of each token, so the
+   * foundations pages show one group per brand (for example "brand-a" / "Primary" / "500").
+   */
+  brand?: string;
+}
+
+/** Workspace sources for foundation tokens (colors, typography, effects). */
+export interface ConfigTokens {
+  /**
+   * Token files that `fetch`, `build`, `start` and `dev` read into `tokens.json`. They need no Figma
+   * connection. When Figma is also configured, `fetch` merges both, and a workspace token replaces a
+   * Figma token with the same reference.
+   */
+  sources?: TokenSource[];
+}
+
 /** A folder of SVG icons, with an optional manifest of names, tags and groups. */
 export interface WorkspaceIconSource {
   /** Folder of `.svg` files, relative to the working directory. Each file is one icon, named after the file. */
@@ -363,6 +412,8 @@ export interface LogoGuidelines {
 
 export interface Config {
   integrations?: ConfigIntegrations;
+  /** Workspace token sources for foundations. */
+  tokens?: ConfigTokens;
   exportsOutputDirectory?: EnvValue<string>;
   sitesOutputDirectory?: EnvValue<string>;
   useVariables?: EnvValue<boolean>;

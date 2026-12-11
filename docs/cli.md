@@ -62,9 +62,24 @@ npx handoff-app init
 
 Creates a project with an interactive wizard. The wizard asks for the project
 name, sample content, JavaScript or TypeScript, an optional Vercel setup, and
-optional Figma credentials. It installs `handoff-app` and adds these npm
-scripts: `start`, `dev`, `fetch`, `build`, `login`, `logout`, `publish`,
-`checkout`, and `db:migrate`.
+optional Figma credentials. It installs the `handoff-app` version that runs
+it and adds these npm scripts: `start`, `dev`, `fetch`, `build`, `login`,
+`logout`, `publish`, `checkout`, and `db:migrate`. It also writes an
+`AGENTS.md` that tells coding agents the commands, the layout and the rules.
+
+To run without questions, as in a script or a coding agent:
+
+```bash
+npx handoff-app init --yes --name my-design-system
+```
+
+| Option | Description |
+| --- | --- |
+| `--name <name>` | Project name and directory |
+| `-y, --yes` | Ask nothing; take the default for every answer not given. Needs `--name`. Skips Figma. |
+| `--blank` | Leave out the sample component |
+| `--language <typescript\|javascript>` | Language of the config and declarations |
+| `--vercel <registry\|static\|none>` | Deployment that `vercel.json` builds, or no `vercel.json` |
 
 ### fetch
 
@@ -190,6 +205,16 @@ handoff-app eject:config
 
 Writes the default config to the working directory. The command asks for
 TypeScript or JavaScript. `--force` overwrites an existing config file.
+
+### eject:skill
+
+```bash
+npx handoff-app eject:skill [--dir .claude/skills]
+```
+
+Copies the Handoff agent skill to `<dir>/handoff/` in the current directory.
+The default directory is `.claude/skills`. The skill also ships in the
+package at `node_modules/handoff-app/skills/handoff/`.
 
 ### eject:pages
 

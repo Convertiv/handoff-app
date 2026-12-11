@@ -17,5 +17,7 @@ Handles the end-to-end Figma data pipeline: authentication, extraction, token ge
 ## Pipeline Flow
 
 ```
-validateHandoffRequirements → validateFigmaAuth → figmaExtract → applyWorkspaceAssets → buildCustomFonts → buildStyles → [buildApp]
+validateHandoffRequirements → validateFigmaAuth → figmaExtract → [writeWorkspaceTokens] → applyWorkspaceAssets → buildCustomFonts → buildStyles → [buildApp]
 ```
+
+With `tokens.sources` configured, `writeWorkspaceTokens` (`src/token-sources`) merges the workspace token files into the Figma output. When Figma is not configured (no file ID or no token), the Figma steps are skipped and the token files are the only source.

@@ -5,7 +5,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import Handoff from '..';
 import { resolveAiFromConfig, type AiSettings } from '../ai/connections';
-import { isMcpEnabled } from '../config';
+import { isMcpEnabled, resolveAnonymousAccess } from '../config';
 import { envReferenceNames } from '../config/from-env';
 import { buildComponents } from '../pipeline/components';
 import { buildPatterns } from '../pipeline/patterns';
@@ -38,6 +38,7 @@ import {
   watchRuntimeConfiguration,
 } from './watchers';
 import { createWebSocketServer } from './websocket';
+import { syncWorkspaceTokens } from '../token-sources';
 
 /**
  * Resolved build target. Bare `handoff-app build` resolves to `static`. The
@@ -308,6 +309,9 @@ const initializeProjectApp = async (handoff: Handoff, options: InitializeProject
   // deployed registry app resolves its mode/DB env-var name without any build-machine filesystem.
   const escapedRuntimeMode = escapeForSingleQuotedJsString(runtimeMode);
   const escapedMcpEnabled = escapeForSingleQuotedJsString(String(isMcpEnabled(handoff.config)));
+  // Anonymous access (on/off and limits) baked as JSON. The pause switch, HANDOFF_ANONYMOUS_DISABLED,
+  // is read at request time and is deliberately not baked.
+  const escapedAnonymousAccess = escapeForSingleQuotedJsString(JSON.stringify(resolveAnonymousAccess(handoff.config)));
   const escapedRegistryDriver = escapeForSingleQuotedJsString(resolveRegistryDriver(handoff.config));
   const escapedDatabaseUrlEnv = escapeForSingleQuotedJsString(resolveDatabaseUrlEnv(handoff.config));
   // Asset storage selection baked (provider + module + options JSON with `{ $env }` references).
@@ -339,6 +343,7 @@ const initializeProjectApp = async (handoff: Handoff, options: InitializeProject
     '%HANDOFF_WEBSOCKET_PORT%': escapedWebsocketPort,
     '%HANDOFF_RUNTIME_MODE%': escapedRuntimeMode,
     '%HANDOFF_MCP_ENABLED%': escapedMcpEnabled,
+    '%HANDOFF_ANONYMOUS_ACCESS%': escapedAnonymousAccess,
     '%HANDOFF_REGISTRY_DRIVER%': escapedRegistryDriver,
     '%HANDOFF_REGISTRY_DATABASE_URL_ENV%': escapedDatabaseUrlEnv,
     '%HANDOFF_ASSET_STORAGE_PROVIDER%': escapedAssetStorageProvider,
@@ -400,6 +405,9 @@ const buildApp = async (
 
   // A registry-only runtime has no local workspace to export — fail clearly before any work.
   assertStaticBuildAllowed(handoff);
+
+  // Workspace token sources feed tokens.json, which the component build and the foundations read.
+  await syncWorkspaceTokens(handoff);
 
   skipComponents = skipComponents ?? false;
   // Perform cleanup
@@ -912,6 +920,7 @@ const buildRegistryApp = async (handoff: Handoff, buildPackage: BuildPackage = '
  * Starts a custom dev server with Handoff-specific watchers and hot-reloading.
  */
 export const watchApp = async (handoff: Handoff): Promise<void> => {
+  await syncWorkspaceTokens(handoff);
   // Build the shared/global artifacts first so component/pattern preview HTML references them only
   // when present, then process components. The build cache skips the components whose files did not
   // change.
@@ -1001,6 +1010,7 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
  * This is useful for debugging the Next.js app itself without the Handoff overlay.
  */
 export const devApp = async (handoff: Handoff): Promise<void> => {
+  await syncWorkspaceTokens(handoff);
   await applyWorkspaceAssets(handoff);
   // Prepare app
   const appPath = await initializeProjectApp(handoff);

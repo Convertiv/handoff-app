@@ -25,6 +25,7 @@ interface CreateOptions {
   includeExamples: boolean;
   includeVercel: boolean;
   vercelBuildCommand: string;
+  handoffVersion: string;
   [key: string]: string | boolean; // Allow dynamic access for template replacement
 }
 
@@ -86,6 +87,7 @@ const getMandatoryTemplates = (
     { source: 'gitignore.tpl', destination: '.gitignore' },
     { source: 'env.tpl', destination: '.env' },
     { source: 'README.md.tpl', destination: 'README.md' },
+    { source: 'AGENTS.md.tpl', destination: 'AGENTS.md' },
   ];
 
   if (languagePreference === 'typescript') {
@@ -102,12 +104,19 @@ const getMandatoryTemplates = (
 const getExampleTemplates = (languagePreference: 'typescript' | 'javascript'): TemplateConfig[] => {
   const declarationSuffix = languagePreference === 'typescript' ? 'ts' : 'js';
   const declarationFile = `components/button/button.react.handoff.${declarationSuffix}.tpl`;
-  const componentFile =
-    languagePreference === 'typescript' ? 'components/button/Button.tsx.tpl' : 'components/button/Button.jsx.tpl';
+  const componentFile = languagePreference === 'typescript' ? 'components/button/Button.tsx.tpl' : 'components/button/Button.jsx.tpl';
 
   return [
-    { source: declarationFile, destination: `components/button/button.handoff.${languagePreference === 'typescript' ? 'ts' : 'js'}`, isExample: true },
-    { source: componentFile, destination: `components/button/Button.${languagePreference === 'typescript' ? 'tsx' : 'jsx'}`, isExample: true },
+    {
+      source: declarationFile,
+      destination: `components/button/button.handoff.${languagePreference === 'typescript' ? 'ts' : 'js'}`,
+      isExample: true,
+    },
+    {
+      source: componentFile,
+      destination: `components/button/Button.${languagePreference === 'typescript' ? 'tsx' : 'jsx'}`,
+      isExample: true,
+    },
   ];
 };
 
@@ -124,8 +133,15 @@ const renderTemplate = (content: string, data: CreateOptions): string => {
   });
 };
 
+/**
+ * The version the project installs: the one running `init`, so `npx handoff-app@next init` gives a
+ * project on the same release its templates were written for. A local or unknown build falls back
+ * to `latest`.
+ */
+const getInstallSpecifier = (version: string): string => (/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version) ? version : 'latest');
+
 const getDependenciesToInstall = (options: CreateOptions): { dependencies: string[]; devDependencies: string[] } => {
-  const dependencies = ['handoff-app@latest'];
+  const dependencies = [`handoff-app@${getInstallSpecifier(options.handoffVersion)}`];
   const devDependencies: string[] = [];
 
   if (options.includeExamples) {
@@ -189,24 +205,53 @@ const validateProjectName = (name: string): boolean => {
 };
 
 /**
+ * Answers given on the command line. With `yes`, every question left unanswered takes its default
+ * and nothing is asked, so a script or a coding agent can run `init`.
+ */
+export interface CreateAnswers {
+  name?: string;
+  yes?: boolean;
+  blank?: boolean;
+  language?: 'typescript' | 'javascript';
+  vercel?: 'registry' | 'static' | 'none';
+}
+
+/** Ask with a prompt, or take the given or default answer when running unattended. */
+const ask = async <T>(given: T | undefined, unattended: boolean, fallback: T, prompt: () => Promise<T | symbol>): Promise<T | symbol> => {
+  if (given !== undefined) return given;
+  if (unattended) return fallback;
+  return prompt();
+};
+
+/**
  * Main create function
  */
-const create = async (): Promise<void> => {
+const create = async (answers: CreateAnswers = {}): Promise<void> => {
   const version = getVersion();
+  const unattended = Boolean(answers.yes);
   p.intro(chalk.bgCyan.black(` Handoff App Creator (v${version}) `));
 
   try {
+    if (unattended && !answers.name) {
+      throw new CreateError('--yes needs --name <project-name>.');
+    }
+    if (answers.name !== undefined && !validateProjectName(answers.name)) {
+      throw new CreateError('Invalid project name. Use only letters, numbers, hyphens, and underscores.');
+    }
+
     // Get project name
-    const projectName = await p.text({
-      message: 'Enter project name:',
-      placeholder: 'my-handoff-project',
-      validate: (value) => {
-        if (!value.trim()) return 'Project name is required';
-        if (!validateProjectName(value)) {
-          return 'Invalid project name. Use only letters, numbers, hyphens, and underscores.';
-        }
-      },
-    });
+    const projectName =
+      answers.name ??
+      (await p.text({
+        message: 'Enter project name:',
+        placeholder: 'my-handoff-project',
+        validate: (value) => {
+          if (!value.trim()) return 'Project name is required';
+          if (!validateProjectName(value)) {
+            return 'Invalid project name. Use only letters, numbers, hyphens, and underscores.';
+          }
+        },
+      }));
 
     if (p.isCancel(projectName)) {
       p.cancel('Project creation cancelled.');
@@ -216,6 +261,10 @@ const create = async (): Promise<void> => {
     const projectPath = path.resolve(process.cwd(), projectName as string);
 
     // Check if directory exists
+    if (directoryExists(projectPath) && unattended) {
+      throw new CreateError(`Directory "${projectName}" already exists. Choose another name, or remove it first.`);
+    }
+
     if (directoryExists(projectPath)) {
       const overwrite = await p.confirm({
         message: `Directory "${projectName}" already exists. Do you want to overwrite it?`,
@@ -238,14 +287,20 @@ const create = async (): Promise<void> => {
 
     // Ask if user wants a blank project or one with examples
     p.log.step(chalk.blue('Project Configuration'));
-    const projectType = await p.select({
-      message: 'What type of project would you like to create?',
-      options: [
-        { value: 'with-examples', label: 'Project with sample components', hint: 'Includes example components to get started' },
-        { value: 'blank', label: 'Blank project', hint: 'Only mandatory files, no examples' },
-      ],
-      initialValue: 'with-examples',
-    });
+    const projectType = await ask<string>(
+      answers.blank === undefined ? undefined : answers.blank ? 'blank' : 'with-examples',
+      unattended,
+      'with-examples',
+      () =>
+        p.select({
+          message: 'What type of project would you like to create?',
+          options: [
+            { value: 'with-examples', label: 'Project with sample components', hint: 'Includes example components to get started' },
+            { value: 'blank', label: 'Blank project', hint: 'Only mandatory files, no examples' },
+          ],
+          initialValue: 'with-examples',
+        })
+    );
 
     if (p.isCancel(projectType)) {
       p.cancel('Project creation cancelled.');
@@ -254,14 +309,16 @@ const create = async (): Promise<void> => {
 
     const includeExamples = projectType === 'with-examples';
 
-    const languagePreferenceSelection = await p.select({
-      message: 'Preferred project language (declarations, examples, and handoff.config)?',
-      options: [
-        { value: 'typescript', label: 'TypeScript', hint: 'Uses .handoff.ts and handoff.config.ts' },
-        { value: 'javascript', label: 'JavaScript', hint: 'Uses .handoff.js and handoff.config.js' },
-      ],
-      initialValue: 'typescript',
-    });
+    const languagePreferenceSelection = await ask<string>(answers.language, unattended, 'typescript', () =>
+      p.select({
+        message: 'Preferred project language (declarations, examples, and handoff.config)?',
+        options: [
+          { value: 'typescript', label: 'TypeScript', hint: 'Uses .handoff.ts and handoff.config.ts' },
+          { value: 'javascript', label: 'JavaScript', hint: 'Uses .handoff.js and handoff.config.js' },
+        ],
+        initialValue: 'typescript',
+      })
+    );
 
     if (p.isCancel(languagePreferenceSelection)) {
       p.cancel('Project creation cancelled.');
@@ -270,10 +327,16 @@ const create = async (): Promise<void> => {
 
     const languagePreference = languagePreferenceSelection as 'typescript' | 'javascript';
 
-    const includeVercelSelection = await p.confirm({
-      message: 'Add a Vercel deployment config (vercel.json)?',
-      initialValue: true,
-    });
+    const includeVercelSelection = await ask<boolean>(
+      answers.vercel === undefined ? undefined : answers.vercel !== 'none',
+      unattended,
+      true,
+      () =>
+        p.confirm({
+          message: 'Add a Vercel deployment config (vercel.json)?',
+          initialValue: true,
+        })
+    );
 
     if (p.isCancel(includeVercelSelection)) {
       p.cancel('Project creation cancelled.');
@@ -287,22 +350,28 @@ const create = async (): Promise<void> => {
     // pre-selected option; static stays available as the simplest deploy.
     let vercelBuildCommand = 'npm run build -- --target registry --package vercel';
     if (includeVercel) {
-      const vercelDeploymentSelection = await p.select({
-        message: 'Which deployment should Vercel build?',
-        options: [
-          {
-            value: 'registry',
-            label: 'Registry (dynamic)',
-            hint: 'Live, database-backed app (needs a Postgres DATABASE_URL). The more capable, actively evolving option — recommended for a shared design system.',
-          },
-          {
-            value: 'static',
-            label: 'Static site',
-            hint: 'Prebuilt snapshot served as plain files. The simplest to deploy and run.',
-          },
-        ],
-        initialValue: 'registry',
-      });
+      const vercelDeploymentSelection = await ask<string>(
+        answers.vercel === 'none' ? undefined : answers.vercel,
+        unattended,
+        'registry',
+        () =>
+          p.select({
+            message: 'Which deployment should Vercel build?',
+            options: [
+              {
+                value: 'registry',
+                label: 'Registry (dynamic)',
+                hint: 'Live, database-backed app (needs a Postgres DATABASE_URL). The more capable, actively evolving option — recommended for a shared design system.',
+              },
+              {
+                value: 'static',
+                label: 'Static site',
+                hint: 'Prebuilt snapshot served as plain files. The simplest to deploy and run.',
+              },
+            ],
+            initialValue: 'registry',
+          })
+      );
 
       if (p.isCancel(vercelDeploymentSelection)) {
         p.cancel('Project creation cancelled.');
@@ -317,10 +386,13 @@ const create = async (): Promise<void> => {
 
     // Get Figma project ID
     p.log.step(chalk.blue('Figma Configuration'));
-    const figmaProjectId = await p.text({
-      message: 'Enter Figma project ID:',
-      placeholder: 'Optional - can be configured later',
-    });
+    // Unattended runs skip Figma; the credentials go in `.env` later.
+    const figmaProjectId = await ask<string>(undefined, unattended, '', () =>
+      p.text({
+        message: 'Enter Figma project ID:',
+        placeholder: 'Optional - can be configured later',
+      })
+    );
 
     if (p.isCancel(figmaProjectId)) {
       p.cancel('Project creation cancelled.');
@@ -349,6 +421,7 @@ const create = async (): Promise<void> => {
       includeExamples,
       includeVercel,
       vercelBuildCommand,
+      handoffVersion: version,
     };
 
     // Create files

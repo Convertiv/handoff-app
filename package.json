@@ -1,8 +1,8 @@
 {
   "name": "handoff-app",
   "version": "2.3.0-1",
-  "description": "Automated documentation toolchain for building client side documentation from figma",
-  "author ": {
+  "description": "Design system runtime: document components with contracts, validate them, and serve them to people and AI agents over MCP.",
+  "author": {
     "name": "Convertiv",
     "email": "handoff@convertiv.com"
   },
@@ -18,9 +18,17 @@
     "design",
     "documentation",
     "figma",
-    "handoff"
+    "handoff",
+    "design-system",
+    "design-tokens",
+    "component-catalog",
+    "mcp",
+    "react",
+    "vue",
+    "angular",
+    "storybook"
   ],
-  "homepage": "https://www.handoff.com/",
+  "homepage": "https://www.handoff.com/docs",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -192,6 +200,7 @@
     "tailwind-merge": "^2.5.5",
     "tailwindcss": "^4.1.14",
     "tailwindcss-animate": "^1.0.7",
+    "tinyglobby": "^0.2.15",
     "vaul": "^1.1.2",
     "vite": "^6.3.5",
     "vue-component-meta": "^3.3.14",

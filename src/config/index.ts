@@ -1,5 +1,5 @@
 // Config defaults and client config
-export { defaultConfig, getClientConfig, isMcpEnabled } from './defaults';
+export { defaultConfig, getClientConfig, isMcpEnabled, resolveAnonymousAccess, type AnonymousAccessSettings } from './defaults';
 export type { ImageStyle } from './defaults';
 
 // Environment files
@@ -18,3 +18,6 @@ export { initRuntimeConfig } from './runtime';
 // Registering catalog item directories under `catalog.include`
 export { addToCatalog, isIncluded } from './catalog-include';
 export type { AddToCatalogResult } from './catalog-include';
+
+// Workspace token sources (`tokens.sources`)
+export { resolveTokenSources } from './token-sources';
