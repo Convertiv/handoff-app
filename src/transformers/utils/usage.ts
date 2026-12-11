@@ -1,5 +1,5 @@
 import path from 'path';
-import { SlotMetadata, SlotType } from '../preview/component';
+import { SlotMetadata, SlotType, SlotTypeValue } from '../preview/component';
 
 const CHILDREN_PROP = 'children';
 const INDENT = '  ';
@@ -12,7 +12,7 @@ function isValidIdentifier(key: string): boolean {
  * Formats a prop value as a JSX attribute string.
  * Returns the right-hand side only (e.g. `"hello"`, `{42}`, `{true}`).
  */
-function formatPropValue(value: unknown, type: SlotType): string {
+function formatPropValue(value: unknown, type: SlotTypeValue): string {
   if (value === undefined || value === null) {
     return '{undefined}';
   }
@@ -243,7 +243,7 @@ function resolveSchemaValue(slot: SlotMetadata | undefined): unknown {
  * Coerces a string default from SlotMetadata into the appropriate JS type
  * for code-generation purposes.
  */
-function coerceDefault(value: unknown, type: SlotType): unknown {
+function coerceDefault(value: unknown, type: SlotTypeValue): unknown {
   if (typeof value !== 'string') return value;
 
   switch (type) {
