@@ -24,7 +24,3 @@ build/start/dev:  applyWorkspaceAssets → components → app
 - With no `tokens.json`, the step writes one with empty `localStyles` and `components`.
 - `tokens.json` and the ZIP files are written only when the assets change.
 - `logo-guidelines.json` (next to `tokens.json`) holds the logo set's usage rules. Only the workspace and static logo page read it; `publish assets` does not send it.
-
-## Tests
-
-`npm run test:unit` (`node:test` with `tsx`). The fixture in `test/fixtures/workspace-assets` uses invented icons and logos.
