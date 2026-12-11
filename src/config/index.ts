@@ -18,3 +18,6 @@ export { initRuntimeConfig } from './runtime';
 // Registering catalog item directories under `catalog.include`
 export { addToCatalog, isIncluded } from './catalog-include';
 export type { AddToCatalogResult } from './catalog-include';
+
+// Workspace token sources (`tokens.sources`)
+export { resolveTokenSources } from './token-sources';

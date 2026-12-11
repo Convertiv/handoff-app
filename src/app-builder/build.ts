@@ -37,6 +37,7 @@ import {
   watchRuntimeConfiguration,
 } from './watchers';
 import { createWebSocketServer } from './websocket';
+import { syncWorkspaceTokens } from '../token-sources';
 
 /**
  * Resolved build target. Bare `handoff-app build` resolves to `static`. The
@@ -403,6 +404,9 @@ const buildApp = async (
 
   // A registry-only runtime has no local workspace to export — fail clearly before any work.
   assertStaticBuildAllowed(handoff);
+
+  // Workspace token sources feed tokens.json, which the component build and the foundations read.
+  await syncWorkspaceTokens(handoff);
 
   skipComponents = skipComponents ?? false;
   // Perform cleanup
@@ -912,6 +916,7 @@ const buildRegistryApp = async (handoff: Handoff, buildPackage: BuildPackage = '
  * Starts a custom dev server with Handoff-specific watchers and hot-reloading.
  */
 export const watchApp = async (handoff: Handoff): Promise<void> => {
+  await syncWorkspaceTokens(handoff);
   // Build the shared/global artifacts first so component/pattern preview HTML references them only
   // when present, then process components. The build cache skips the components whose files did not
   // change.
@@ -1000,6 +1005,7 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
  * This is useful for debugging the Next.js app itself without the Handoff overlay.
  */
 export const devApp = async (handoff: Handoff): Promise<void> => {
+  await syncWorkspaceTokens(handoff);
   // Prepare app
   const appPath = await initializeProjectApp(handoff);
 

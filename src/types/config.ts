@@ -334,8 +334,38 @@ export interface ConfigIntegrations {
   };
 }
 
+/** A set of workspace token files that foundations are read from. */
+export interface TokenSource {
+  /** The file format. Only Design Tokens Community Group (DTCG) JSON is supported. */
+  format: 'dtcg';
+  /**
+   * Glob patterns, relative to the working directory, that select the token files.
+   * @example ["design-system/tokens/**\/*.tokens.json"]
+   */
+  include: string[];
+  /** Glob patterns, relative to the working directory, that remove files from `include`. */
+  exclude?: string[];
+  /**
+   * The brand that these tokens belong to. The brand becomes the top group of each token, so the
+   * foundations pages show one group per brand (for example "brand-a" / "Primary" / "500").
+   */
+  brand?: string;
+}
+
+/** Workspace sources for foundation tokens (colors, typography, effects). */
+export interface ConfigTokens {
+  /**
+   * Token files that `fetch`, `build`, `start` and `dev` read into `tokens.json`. They need no Figma
+   * connection. When Figma is also configured, `fetch` merges both, and a workspace token replaces a
+   * Figma token with the same reference.
+   */
+  sources?: TokenSource[];
+}
+
 export interface Config {
   integrations?: ConfigIntegrations;
+  /** Workspace token sources for foundations. */
+  tokens?: ConfigTokens;
   exportsOutputDirectory?: EnvValue<string>;
   sitesOutputDirectory?: EnvValue<string>;
   useVariables?: EnvValue<boolean>;
