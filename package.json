@@ -92,7 +92,7 @@
     "build:static": "node ./dist/cli.js build:app",
     "fetch": "node ./dist/cli.js fetch",
     "lint": "cd src/app && npx next lint",
-    "release": "np --any-branch",
+    "release": "np --any-branch --no-publish",
     "test": "npm run lint"
   },
   "prettier": {
