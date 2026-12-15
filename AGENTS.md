@@ -70,7 +70,8 @@ Most `src/<module>/` directories have a `README.md` describing their files and f
 
 - **Branch names**: `<category>/<kebab-case-topic>`, e.g. `feature/config-profiles`, `bugfix/code-toc-md`, `docs/readme-rewrite`, `chore/remove-mdx`. Categories in use: `feature/`, `bugfix/`, `docs/`, `chore/`, `release/`.
 - **Release branches**: each release has a `release/X.Y.Z` branch. Feature and fix branches start from it and merge back into it through a PR, not into `main`. A major release can first collect work in a long-running `integration/X.Y.Z` branch, from which `release/X.Y.Z` is cut (as for 2.0.0).
-- **Prereleases and final version**: `np` (`npm run release`) runs on the release branch. It publishes prereleases (`X.Y.Z-N`) and then the final `X.Y.Z`; each creates a commit whose message is the bare version and a `vX.Y.Z[-N]` tag. Do not write these commits by hand. Release prep (changelog entries and date, last fixes) is committed directly on the release branch.
+- **Prereleases and final version**: `np` (`npm run release`) runs on the release branch. It cuts prereleases (`X.Y.Z-N`) and then the final `X.Y.Z`; each creates a commit whose message is the bare version and a `vX.Y.Z[-N]` tag, and pushes both. Do not write these commits by hand. Release prep (changelog entries and date, last fixes) is committed directly on the release branch.
+- **Publishing**: the pushed tag starts `.github/workflows/release.yml`. It checks the tag, builds, lints and typechecks, waits for approval in the `npm-publish` environment, then publishes to npm through trusted publishing (no npm token). Prereleases go to the `next` dist-tag, final versions to `latest`. Nobody publishes from a laptop.
 - **`main`** receives only release merges: a PR from `release/X.Y.Z` into `main` ships the release.
 
 ### Commit messages
