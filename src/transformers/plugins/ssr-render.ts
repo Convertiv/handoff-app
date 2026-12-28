@@ -6,7 +6,7 @@ import ReactDOMServer from 'react-dom/server';
 import { Plugin, normalizePath } from 'vite';
 import Handoff from '../..';
 import { Logger } from '../../utils/logger';
-import { enrichPropertiesWithDocgen, generateDocsArtifact, generatePropertiesFromDocgen, getPropertiesFromGeneratedDocs } from '../docgen';
+import { enrichPropertiesWithDocgen, generateDocsArtifact, getPropertiesFromGeneratedDocs } from '../docgen';
 import { SlotMetadata } from '../preview/component';
 import { TransformComponentTokensResult } from '../preview/types';
 import { buildAndEvaluateModule } from '../utils/module';
@@ -39,12 +39,14 @@ function selectComponentExport(moduleExports: Record<string, any>, exportName?: 
  * @param componentData - Component transformation data
  * @param componentPath - Path to the component file
  * @param handoff - Handoff instance
+ * @param generatedDocs - Docgen output of the component file, the fallback when it has no schema
  * @returns Tuple of [properties, component] or [null, null] if failed
  */
 async function loadComponentSchemaAndModule(
   componentData: TransformComponentTokensResult,
   componentPath: string,
-  handoff: Handoff
+  handoff: Handoff,
+  generatedDocs: Awaited<ReturnType<typeof generateDocsArtifact>>
 ): Promise<[{ [key: string]: SlotMetadata } | null, ReactComponent | null]> {
   let properties: { [key: string]: SlotMetadata } | null = null;
   let component: ReactComponent | null = null;
@@ -65,8 +67,8 @@ async function loadComponentSchemaAndModule(
       properties = await loadSchemaFromComponent(moduleExports.exports, handoff);
 
       // If no schema found, use shared docgen fallback
-      if (!properties) {
-        properties = await generatePropertiesFromDocgen(componentPath, handoff);
+      if (!properties && generatedDocs) {
+        properties = getPropertiesFromGeneratedDocs(generatedDocs, componentPath, handoff, componentData.componentExport);
       }
     } catch (error) {
       Logger.warn(`Failed to load component file "${componentPath}": ${error}`);
@@ -166,8 +168,8 @@ export function ssrRenderPlugin(
       const componentSourceCode = fs.readFileSync(componentPath, 'utf8');
 
       // Load component schema and module
-      const [schemaProperties, ReactComponent] = await loadComponentSchemaAndModule(componentData, componentPath, handoff);
       const generatedDocs = await generateDocsArtifact(componentPath, handoff);
+      const [schemaProperties, ReactComponent] = await loadComponentSchemaAndModule(componentData, componentPath, handoff, generatedDocs);
 
       if (!ReactComponent) {
         Logger.error(`Failed to load React component for ${componentId}`);
@@ -180,7 +182,7 @@ export function ssrRenderPlugin(
       }
 
       if (generatedDocs) {
-        const docgenProperties = getPropertiesFromGeneratedDocs(generatedDocs, componentPath, handoff);
+        const docgenProperties = getPropertiesFromGeneratedDocs(generatedDocs, componentPath, handoff, componentData.componentExport);
         componentData.properties = enrichPropertiesWithDocgen(componentData.properties, docgenProperties) || {};
         componentData.docgen = generatedDocs;
       }

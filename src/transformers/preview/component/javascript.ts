@@ -5,6 +5,7 @@ import { BuildInputs, withBuildInputs } from '../../../cache/build-inputs';
 import Handoff from '../../../index';
 import { formatDurationMs } from '../../../utils/duration';
 import { Logger } from '../../../utils/logger';
+import { withPreservedNodeEnv } from '../../../utils/node-env';
 import { logBuildError } from '../../utils/build-errors';
 import viteBaseConfig from '../../vite-config';
 import { getComponentOutputPath } from './api';
@@ -33,50 +34,33 @@ const buildJsBundle = async (
 ) => {
   const absEntryPath = path.resolve(entry);
 
-  // Store the current NODE_ENV value before vite build
-  // This is necessary because viteBuild forcibly sets NODE_ENV to 'production'
-  // which can cause issues with subsequent Next.js operations that rely on
-  // the original NODE_ENV value
-  const oldNodeEnv = process.env.NODE_ENV;
-
-  try {
-    let viteConfig: InlineConfig = {
-      ...viteBaseConfig,
-      build: {
-        ...viteBaseConfig.build,
-        lib: {
-          entry: absEntryPath,
-          name: path.basename(outputFilename, '.js'),
-          formats: [format],
-          fileName: () => outputFilename,
-        },
-        rollupOptions: {
-          ...viteBaseConfig.build?.rollupOptions,
-          output: {
-            // The global IIFE bundle is frequently side-effect-only; `auto` lets a bundle with no
-            // exports emit cleanly while `named` preserves the existing component-JS (cjs) behavior.
-            exports: format === 'iife' ? 'auto' : 'named',
-          },
-        },
-        outDir: outputPath,
+  let viteConfig: InlineConfig = {
+    ...viteBaseConfig,
+    build: {
+      ...viteBaseConfig.build,
+      lib: {
+        entry: absEntryPath,
+        name: path.basename(outputFilename, '.js'),
+        formats: [format],
+        fileName: () => outputFilename,
       },
-    };
+      rollupOptions: {
+        ...viteBaseConfig.build?.rollupOptions,
+        output: {
+          // The global IIFE bundle is frequently side-effect-only; `auto` lets a bundle with no
+          // exports emit cleanly while `named` preserves the existing component-JS (cjs) behavior.
+          exports: format === 'iife' ? 'auto' : 'named',
+        },
+      },
+      outDir: outputPath,
+    },
+  };
 
-    if (handoff?.config?.hooks?.jsBuildConfig) {
-      viteConfig = handoff.config.hooks.jsBuildConfig(viteConfig);
-    }
-
-    await viteBuild(withBuildInputs(viteConfig, inputs));
-  } finally {
-    // Restore the original NODE_ENV value after vite build completes
-    // This prevents interference with Next.js app building/running processes
-    // that depend on the correct NODE_ENV value
-    if (oldNodeEnv === 'development' || oldNodeEnv === 'production' || oldNodeEnv === 'test') {
-      (process.env as any).NODE_ENV = oldNodeEnv;
-    } else {
-      delete (process.env as any).NODE_ENV;
-    }
+  if (handoff?.config?.hooks?.jsBuildConfig) {
+    viteConfig = handoff.config.hooks.jsBuildConfig(viteConfig);
   }
+
+  await withPreservedNodeEnv(() => viteBuild(withBuildInputs(viteConfig, inputs)));
 };
 
 /**
@@ -172,7 +156,6 @@ export const buildMainJS = async (handoff: Handoff): Promise<void> => {
     return;
   }
 
-  Logger.info(`Building script for global entry (${MAIN_COMPONENT_JS_FILE})…`);
   const startedAt = Date.now();
 
   // Remove the previous artifact before rebuilding so a failed or empty build cannot silently
@@ -191,12 +174,12 @@ export const buildMainJS = async (handoff: Handoff): Promise<void> => {
     );
 
     if (await fs.pathExists(mainJsPath)) {
-      Logger.info(`Finished building script for global entry (${MAIN_COMPONENT_JS_FILE}) in ${formatDurationMs(Date.now() - startedAt)}`);
+      Logger.success(`✓ ${MAIN_COMPONENT_JS_FILE} ${formatDurationMs(Date.now() - startedAt)}`);
     } else {
       Logger.error(`Global script build produced no ${MAIN_COMPONENT_JS_FILE} from "${entry}".`);
     }
   } catch (e) {
-    Logger.error(`Failed to build global script (${MAIN_COMPONENT_JS_FILE}) from "${entry}":`, e);
+    logBuildError(`Failed to build global script (${MAIN_COMPONENT_JS_FILE}) from "${entry}"`, e);
     // Ensure a partial/failed build leaves no stale or broken artifact behind.
     await fs.remove(mainJsPath);
   }

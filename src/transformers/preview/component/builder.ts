@@ -1,8 +1,9 @@
+import fs from 'fs-extra';
 import { Types as CoreTypes } from 'handoff-core';
 import cloneDeep from 'lodash/cloneDeep';
 import path from 'path';
 import { buildComponentDetailUrl } from '../../../artifacts/url';
-import type { SourceFormat } from '../../../catalog/renderers';
+import type { RendererKind, SourceFormat } from '../../../catalog/renderers';
 import {
   BuildCache,
   BuiltComponentSources,
@@ -23,19 +24,32 @@ import {
   saveBuildCache,
   updateComponentCacheEntry,
 } from '../../../cache';
+import { DEFAULT_BUILD_CONCURRENCY } from '../../../config/defaults';
 import Handoff from '../../../index';
-import { formatDurationMs } from '../../../utils/duration';
+import { formatCount, formatDurationMs } from '../../../utils/duration';
 import { Logger } from '../../../utils/logger';
+import { runPool } from '../../../utils/pool';
 import { logBuildError } from '../../utils/build-errors';
 import { ensureIds } from '../../utils/schema';
 import { ComponentListObject, ComponentType, OptionalPreviewRender, TransformComponentTokensResult } from '../types';
-import { readComponentApi, readComponentMetadataApi, writeComponentApi } from './api';
+import { getComponentOutputPath, readComponentApi, readComponentMetadataApi, writeComponentApi } from './api';
 import { removeComponentApi, syncComponentArtifacts } from './artifacts';
 import { getDocumentedPreviews } from './previews';
 import { removeComponentFromSummaryApi, updateComponentSummaryApi } from './summary';
-import buildComponentCss from './css';
+import buildComponentCss, { SHARED_COMPONENT_CSS_FILE } from './css';
 import buildPreviews from './html';
 import buildComponentJs from './javascript';
+
+/**
+ * Whether components of a renderer can build at the same time. Angular and Vue run the workspace's own
+ * compiler plugins, which are not known to be safe when several builds overlap.
+ */
+const BUILDS_IN_PARALLEL: Record<RendererKind, boolean> = {
+  react: true,
+  handlebars: true,
+  angular: false,
+  vue: false,
+};
 
 const defaultComponent: TransformComponentTokensResult = {
   id: '',
@@ -105,42 +119,25 @@ const getBuildPreviews = (data: TransformComponentTokensResult): { [key: string]
   };
 };
 
-/** Vite-backed segments in execution order; extend here if new steps are added. */
-const VITE_BUILD_SEGMENTS: {
-  key: keyof Pick<ComponentBuildPlan, 'js' | 'css' | 'previews'>;
-  label: string;
-}[] = [
-  { key: 'js', label: 'script' },
-  { key: 'css', label: 'styles' },
-  { key: 'previews', label: 'previews' },
-];
+type ComponentBuildOutcome = {
+  summary: ComponentListObject;
+  failed: boolean;
+  sources?: BuiltComponentSources;
+  sharedStyles?: string;
+};
 
 const isFullViteComponentBuild = (plan: ComponentBuildPlan): boolean => plan.js && plan.css && plan.previews;
 
-const getActiveViteBuildLabels = (plan: ComponentBuildPlan): string[] =>
-  VITE_BUILD_SEGMENTS.filter(({ key }) => plan[key]).map(({ label }) => label);
-
-/** e.g. "a", "a and b", "a, b, and c" — common CLI copy style. */
-const formatEnglishList = (items: string[]): string => {
-  if (items.length === 0) return '';
-  if (items.length === 1) return items[0];
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
-};
-
-const viteBuildStartMessage = (componentId: string, plan: ComponentBuildPlan): string => {
-  if (isFullViteComponentBuild(plan)) {
-    return `Building component "${componentId}"…`;
-  }
-  return `Building ${formatEnglishList(getActiveViteBuildLabels(plan))} for component "${componentId}"…`;
-};
-
-const viteBuildFinishMessage = (componentId: string, plan: ComponentBuildPlan, elapsedMs: number): string => {
-  const duration = formatDurationMs(elapsedMs);
-  if (isFullViteComponentBuild(plan)) {
-    return `Finished building component "${componentId}" in ${duration}`;
-  }
-  return `Finished building ${formatEnglishList(getActiveViteBuildLabels(plan))} for component "${componentId}" in ${duration}`;
+/** e.g. `✓ badge 2.24s (styles, 3 previews; source changed)`. */
+const buildFinishMessage = (data: TransformComponentTokensResult, plan: ComponentBuildPlan, elapsedMs: number, reason?: string): string => {
+  const previewCount = Object.keys(data.previews ?? {}).length;
+  const parts = [
+    plan.js && data.js ? 'script' : '',
+    plan.css && data.css ? 'styles' : '',
+    plan.previews && previewCount > 0 ? formatCount(previewCount, 'preview') : '',
+  ].filter(Boolean);
+  const details = [parts.join(', '), reason].filter(Boolean).join('; ');
+  return `✓ ${data.id} ${formatDurationMs(elapsedMs)}${details ? ` (${details})` : ''}`;
 };
 
 /**
@@ -223,8 +220,6 @@ export async function processComponents(
   segmentToProcess?: ComponentSegment,
   options: ProcessComponentsOptions = {}
 ): Promise<ComponentListObject[]> {
-  const result: ComponentListObject[] = [];
-  const failedIds: string[] = [];
   // Every component of a renderer fails the same way on a setup problem, so its message prints once.
   const reportedSetupErrors = new Set<string>();
 
@@ -250,10 +245,11 @@ export async function processComponents(
 
   // `start` and `publish` read the sources after every build, cached or not.
   const recordedSources = readComponentSources(handoff.workingPath);
-  const builtSources: BuiltComponentSources[] = [];
 
   // Determine which components need building based on cache
   let componentsToBuild: Set<string>;
+  let globalDepsChanged = false;
+  const rebuildReasons = new Map<string, string>();
   let cache: BuildCache | null = null;
   let currentGlobalDeps = {};
   const componentFileStatesMap: Map<string, Awaited<ReturnType<typeof computeComponentFileStates>>> = new Map();
@@ -268,15 +264,12 @@ export async function processComponents(
     Logger.debug('Loading build cache...');
     cache = await loadBuildCache(handoff);
     currentGlobalDeps = await computeGlobalDepsState(handoff);
-    const globalDepsChanged = haveGlobalDepsChanged(cache?.globalDeps, currentGlobalDeps);
+    globalDepsChanged = haveGlobalDepsChanged(cache?.globalDeps, currentGlobalDeps);
 
     if (globalDepsChanged) {
-      Logger.info('Global dependencies changed, rebuilding all components');
       componentsToBuild = new Set(allComponentIds);
     } else {
       Logger.debug('Global dependencies unchanged');
-      componentsToBuild = new Set();
-
       // Evaluate each component independently
       for (const componentId of allComponentIds) {
         const currentFileStates = await computeComponentFileStates(handoff, componentId);
@@ -285,63 +278,31 @@ export async function processComponents(
         const cachedEntry = cache?.components?.[componentId];
 
         if (!cachedEntry) {
-          Logger.info(`Component '${componentId}': new component, will build`);
-          componentsToBuild.add(componentId);
+          rebuildReasons.set(componentId, 'not cached');
         } else if (await hasComponentChanged(cachedEntry, currentFileStates)) {
-          Logger.info(`Component '${componentId}': source files changed, will rebuild`);
-          componentsToBuild.add(componentId);
+          rebuildReasons.set(componentId, 'source changed');
         } else if (!(await checkOutputExists(handoff, componentId))) {
-          Logger.info(`Component '${componentId}': output missing, will rebuild`);
-          componentsToBuild.add(componentId);
+          rebuildReasons.set(componentId, 'output missing');
         } else if (!recordedSources[componentId]) {
-          Logger.info(`Component '${componentId}': source files not recorded, will rebuild`);
-          componentsToBuild.add(componentId);
+          rebuildReasons.set(componentId, 'sources not recorded');
         } else {
-          Logger.info(`Component '${componentId}': unchanged, skipping`);
+          Logger.debug(`Component "${componentId}" is unchanged`);
         }
       }
+      componentsToBuild = new Set(rebuildReasons.keys());
     }
 
     // Prune removed components from cache
     if (cache) {
       pruneRemovedComponents(cache, allComponentIds);
     }
-
-    const total = allComponentIds.length;
-    const toBuildCount = componentsToBuild.size;
-    const skippedCount = total - toBuildCount;
-
-    if (total > 0 && toBuildCount === 0) {
-      Logger.info(`All ${total} components unchanged; skipping build`);
-    } else if (skippedCount > 0 && toBuildCount > 0) {
-      Logger.info(`Building ${toBuildCount} of ${total} components (${skippedCount} unchanged)`);
-    } else if (toBuildCount > 0) {
-      Logger.info(`Building all ${toBuildCount} components`);
-    } else {
-      Logger.info('All components up to date, nothing to build');
-    }
   } else {
     // No caching - build all requested components
     componentsToBuild = new Set(allComponentIds);
   }
 
-  for (const runtimeComponentId of allComponentIds) {
-    // Skip if specific ID requested and doesn't match
-    if (!!id && runtimeComponentId !== id) {
-      continue;
-    }
-
-    // Skip if caching is enabled and this component doesn't need building
-    if (shouldUseCache && !componentsToBuild.has(runtimeComponentId)) {
-      // Even though we're skipping the build, we need to include this component's
-      // existing summary in the result to prevent data loss in components.json
-      const existingSummary = await readComponentMetadataApi(handoff, runtimeComponentId);
-      if (existingSummary) {
-        result.push(existingSummary);
-      }
-      continue;
-    }
-
+  // Calls overlap, so each returns its results instead of adding to shared state.
+  const buildComponent = async (runtimeComponentId: string): Promise<ComponentBuildOutcome> => {
     // Select the current component metadata from the runtime config.
     // Separate out `type` to enforce/rewrite it during build.
     const runtimeComponent = runtimeComponents[runtimeComponentId];
@@ -427,7 +388,7 @@ export async function processComponents(
     let viteBuildStartedAtMs = 0;
     if (runsViteBuildSteps) {
       viteBuildStartedAtMs = Date.now();
-      Logger.info(viteBuildStartMessage(runtimeComponentId, buildPlan));
+      Logger.debug(`Building component "${runtimeComponentId}"`);
     }
 
     // Build JS if needed (new build, validation missing, or explicit segment request).
@@ -460,12 +421,6 @@ export async function processComponents(
       reportedSetupErrors.add(inputs.setupError);
       Logger.error(inputs.setupError);
     }
-    if (inputs.failed) {
-      failedIds.push(runtimeComponentId);
-    } else if (runsViteBuildSteps) {
-      const elapsedMs = Date.now() - viteBuildStartedAtMs;
-      Logger.info(viteBuildFinishMessage(runtimeComponentId, buildPlan, elapsedMs));
-    }
 
     /**
      * Run validation if explicitly requested and a hook is configured.
@@ -481,6 +436,10 @@ export async function processComponents(
     data.properties = ensureIds(data.properties);
     data.previews = getDocumentedPreviews(data.previews);
 
+    if (!inputs.failed && runsViteBuildSteps) {
+      Logger.success(buildFinishMessage(data, buildPlan, Date.now() - viteBuildStartedAtMs, rebuildReasons.get(runtimeComponentId)));
+    }
+
     // Write the updated component data to the API file for external access and caching.
     //console.log('data', data);
     await writeComponentApi(runtimeComponentId, data, handoff, []);
@@ -488,20 +447,18 @@ export async function processComponents(
 
     // Build the summary metadata for this component.
     const summary = buildComponentSummary(runtimeComponentId, data);
-    // Add to the cumulative results, to later update the global components summary file.
-    result.push(summary);
 
     // A run that built only the styles adds to the recorded list, so it needs no module graphs.
     const inputFiles = runsViteBuildSteps
       ? await collectBuildInputFiles(handoff, runtimeComponentId, inputs, { moduleGraphs: buildPlan.js || buildPlan.previews })
       : null;
-    if (inputFiles) {
-      builtSources.push({
-        id: runtimeComponentId,
-        files: collectComponentSources(handoff, runtimeComponentId, inputFiles),
-        complete: isFullViteComponentBuild(buildPlan),
-      });
-    }
+    const sources = inputFiles
+      ? {
+          id: runtimeComponentId,
+          files: collectComponentSources(handoff, runtimeComponentId, inputFiles),
+          complete: isFullViteComponentBuild(buildPlan),
+        }
+      : undefined;
 
     // Update cache entry for this component after successful build
     if (shouldUseCache) {
@@ -517,6 +474,56 @@ export async function processComponents(
         delete cache.components[runtimeComponentId];
       }
     }
+
+    return { summary, failed: inputs.failed, sources, sharedStyles: data.sharedStyles };
+  };
+
+  const requestedIds = id ? [id] : allComponentIds;
+  const idsToBuild = requestedIds.filter((componentId) => componentsToBuild.has(componentId));
+  const outcomes = new Map<string, ComponentBuildOutcome>();
+  const isParallel = (componentId: string) => BUILDS_IN_PARALLEL[runtimeComponents[componentId].renderer] ?? false;
+  const parallelIds = idsToBuild.filter(isParallel);
+  const serialIds = idsToBuild.filter((componentId) => !isParallel(componentId));
+  const poolSize = Math.min(handoff.config?.build?.concurrency ?? DEFAULT_BUILD_CONCURRENCY, parallelIds.length);
+  const startedAtMs = Date.now();
+
+  const skippedCount = requestedIds.length - idsToBuild.length;
+  if (idsToBuild.length === 0) {
+    if (skippedCount > 0) Logger.info(`All ${formatCount(skippedCount, 'component')} unchanged`);
+  } else if (!id) {
+    const total = skippedCount > 0 ? `${idsToBuild.length} of ${requestedIds.length} components` : formatCount(idsToBuild.length, 'component');
+    const note = skippedCount > 0 ? ` (${skippedCount} unchanged)` : globalDepsChanged && cache ? ' (global dependencies or build settings changed)' : '';
+    Logger.info(`Building ${total}${note}…`);
+  }
+
+  await runPool(parallelIds, poolSize, async (componentId) => {
+    const build = () => buildComponent(componentId);
+    // A single build prints its log directly.
+    outcomes.set(componentId, await (poolSize > 1 ? Logger.grouped(build) : build()));
+  });
+  for (const componentId of serialIds) {
+    outcomes.set(componentId, await buildComponent(componentId));
+  }
+
+  // Builds finish in any order, so read the results in catalog order.
+  const built = idsToBuild.map((componentId) => outcomes.get(componentId));
+  const failedIds = idsToBuild.filter((componentId) => outcomes.get(componentId).failed);
+  if (idsToBuild.length > 1) {
+    const failedNote = failedIds.length > 0 ? ` (${failedIds.length} failed)` : '';
+    Logger.success(`Built ${idsToBuild.length} components in ${formatDurationMs(Date.now() - startedAtMs)}${failedNote}`);
+  }
+
+  // Every component with shared styles writes the same file. The last one in catalog order wins.
+  const sharedStyles = built.flatMap((outcome) => outcome.sharedStyles ?? []);
+  if (sharedStyles.length > 1) {
+    await fs.writeFile(path.resolve(getComponentOutputPath(handoff), SHARED_COMPONENT_CSS_FILE), sharedStyles[sharedStyles.length - 1]);
+  }
+
+  const result: ComponentListObject[] = [];
+  for (const componentId of requestedIds) {
+    // Without its existing summary, a skipped component would disappear from components.json.
+    const summary = outcomes.get(componentId)?.summary ?? (await readComponentMetadataApi(handoff, componentId));
+    if (summary) result.push(summary);
   }
 
   // Save the updated cache
@@ -527,6 +534,7 @@ export async function processComponents(
 
   // Always merge and write summary file, even if no components processed
   const isFullRebuild = !id;
+  const builtSources = built.flatMap((outcome) => outcome.sources ?? []);
   await recordComponentSources(handoff.workingPath, builtSources, isFullRebuild ? allComponentIds : undefined);
   await updateComponentSummaryApi(handoff, result, isFullRebuild);
   await syncComponentArtifacts(handoff);

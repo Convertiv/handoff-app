@@ -1,9 +1,17 @@
+import { AsyncLocalStorage } from 'async_hooks';
 import readline from 'readline';
 
 import chalk from 'chalk';
 
 /** Logical source of a log line — used for a fixed-width–style colored tag after the timestamp. */
 export type LogScope = 'handoff' | 'vite' | 'next';
+
+type ConsoleMethod = 'log' | 'warn' | 'error';
+
+type LogBuffer = { lines: { method: ConsoleMethod; args: unknown[] }[]; isOpen: boolean };
+
+/** The buffer of the enclosing {@link Logger.grouped} call. */
+const activeBuffer = new AsyncLocalStorage<LogBuffer>();
 
 /**
  * Env (e.g. project `.env` via `dotenv/config`):
@@ -66,6 +74,27 @@ export class Logger {
     }
   }
 
+  /**
+   * Holds back the lines that `run` and its async work log, and prints them together when it ends, so
+   * parallel tasks do not mix their output.
+   */
+  static async grouped<T>(run: () => Promise<T>): Promise<T> {
+    const buffer: LogBuffer = { lines: [], isOpen: true };
+    try {
+      return await activeBuffer.run(buffer, run);
+    } finally {
+      // A line that arrives after the block is printed goes straight to the console.
+      buffer.isOpen = false;
+      for (const { method, args } of buffer.lines) console[method](...args);
+    }
+  }
+
+  private static write(method: ConsoleMethod, ...args: unknown[]) {
+    const buffer = activeBuffer.getStore();
+    if (buffer?.isOpen) buffer.lines.push({ method, args });
+    else console[method](...args);
+  }
+
   private static scopeEnabled(scope: LogScope): boolean {
     return this.scopesFilter.has(scope);
   }
@@ -96,7 +125,7 @@ export class Logger {
 
   static log(message: string, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(1)) return;
-    console.log(`${this.basePrefix(scope)} ${message}`);
+    this.write('log', `${this.basePrefix(scope)} ${message}`);
   }
 
   /**
@@ -105,37 +134,37 @@ export class Logger {
   static info(message: string, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(1)) return;
     const body = scope === 'vite' ? message : chalk.cyan(message);
-    console.log(`${this.basePrefix(scope)} ${body}`);
+    this.write('log', `${this.basePrefix(scope)} ${body}`);
   }
 
   static success(message: string, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(1)) return;
-    console.log(`${this.basePrefix(scope)} ${chalk.green(message)}`);
+    this.write('log', `${this.basePrefix(scope)} ${chalk.green(message)}`);
   }
 
   static warn(message: string, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(2)) return;
     const body = scope === 'vite' ? message : chalk.yellow(message);
-    console.warn(`${this.basePrefix(scope)} ${body}`);
+    this.write('warn', `${this.basePrefix(scope)} ${body}`);
   }
 
   static error(message: string, error?: any, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(3)) return;
     const body = scope === 'vite' ? message : chalk.red(message);
-    console.error(`${this.basePrefix(scope)} ${body}`);
+    this.write('error', `${this.basePrefix(scope)} ${body}`);
     if (error) {
-      console.error(error);
+      this.write('error', error);
     }
   }
 
-  static debug(message: string, data?: any) {
+  static debug(message: string, data?: any, scope: LogScope = 'handoff') {
     if (this.severityThreshold >= 99) return;
-    if (!this.scopeEnabled('handoff')) return;
+    if (!this.scopeEnabled(scope)) return;
     const allowDebug = this.debugMode || this.severityThreshold === 0;
     if (!allowDebug) return;
-    console.log(`${this.basePrefix('handoff')} ${chalk.gray(`[DEBUG] ${message}`)}`);
+    this.write('log', `${this.basePrefix(scope)} ${chalk.gray(`[DEBUG] ${message}`)}`);
     if (data) {
-      console.log(data);
+      this.write('log', data);
     }
   }
 
@@ -144,7 +173,7 @@ export class Logger {
    */
   static childProcessLine(line: string, scope: LogScope = 'next') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(1)) return;
-    console.log(`${this.basePrefix(scope)} ${line}`);
+    this.write('log', `${this.basePrefix(scope)} ${line}`);
   }
 
   /**

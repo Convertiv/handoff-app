@@ -134,6 +134,10 @@ module.exports = {
 };
 ```
 
+Handoff builds several components at the same time, so calls of a hook for different
+components can overlap. Do not keep the state of one component in a variable that
+all calls share. To build one component at a time, set `build.concurrency` to 1.
+
 ### registerHandlebarsHelpers
 
 Called immediately after Handoff registers built-in Handlebars helpers (`field`

@@ -6,6 +6,7 @@ import { BuildInputs, withBuildInputs } from '../../../cache/build-inputs';
 import type { RendererKind, SourceFormat } from '../../../catalog/renderers';
 import Handoff from '../../../index';
 import { Logger } from '../../../utils/logger';
+import { withPreservedNodeEnv } from '../../../utils/node-env';
 import { angularRenderPlugins, csfRenderPlugin, handlebarsPreviewsPlugin, ssrRenderPlugin, vueRenderPlugins } from '../../plugins';
 import viteBaseConfig from '../../vite-config';
 import { logBuildError } from '../../utils/build-errors';
@@ -72,12 +73,6 @@ export const buildPreviews = async (
 
   const plugins = [...(viteBaseConfig.plugins || []), ...previewPlugins(data, components, handoff)];
 
-  // Store the current NODE_ENV value before vite build
-  // This is necessary because viteBuild forcibly sets NODE_ENV to 'production'
-  // which can cause issues with subsequent Next.js operations that rely on
-  // the original NODE_ENV value
-  const oldNodeEnv = process.env.NODE_ENV;
-
   try {
     let viteConfig: InlineConfig = {
       ...viteBaseConfig,
@@ -88,6 +83,10 @@ export const buildPreviews = async (
         emptyOutDir: false,
         rollupOptions: {
           input: { [PREVIEW_ENTRY_ID]: PREVIEW_ENTRY_ID },
+          // The entry of most renderers is an empty module, so an empty chunk is expected.
+          onwarn: (warning, warn) => {
+            if (warning.code !== 'EMPTY_BUNDLE') warn(warning);
+          },
         },
       },
     };
@@ -97,22 +96,13 @@ export const buildPreviews = async (
       viteConfig = handoff.config.hooks.htmlBuildConfig(viteConfig);
     }
 
-    await viteBuild(withBuildInputs(viteConfig, inputs));
+    await withPreservedNodeEnv(() => viteBuild(withBuildInputs(viteConfig, inputs)));
   } catch (error) {
     if (inputs) inputs.failed = true;
     if (error instanceof WorkspaceSetupError && inputs) {
       inputs.setupError = error.message;
     } else {
       logBuildError(`Error building the previews of ${data.id} (${path.relative(handoff.workingPath, data.entries.template)})`, error);
-    }
-  } finally {
-    // Restore the original NODE_ENV value after vite build completes
-    // This prevents interference with Next.js app building/running processes
-    // that depend on the correct NODE_ENV value
-    if (oldNodeEnv === 'development' || oldNodeEnv === 'production' || oldNodeEnv === 'test') {
-      (process.env as any).NODE_ENV = oldNodeEnv;
-    } else {
-      delete (process.env as any).NODE_ENV;
     }
   }
 

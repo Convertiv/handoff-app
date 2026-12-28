@@ -1,3 +1,4 @@
+import { availableParallelism } from 'os';
 import { fromEnv } from './from-env';
 import { resolveRegistryConnection } from '../registry/connection';
 import { ClientConfig, Config, ResolvedConfig } from '../types/config';
@@ -38,6 +39,12 @@ export const resolveAnonymousAccess = (
   };
 };
 
+/**
+ * Most of a component build runs on the main thread. Parallel builds only fill the time spent waiting
+ * for esbuild and Sass, so a higher default uses more memory but is not faster.
+ */
+export const DEFAULT_BUILD_CONCURRENCY = Math.min(4, availableParallelism());
+
 export const defaultConfig = (): Config => ({
   integrations: {
     figma: {
@@ -58,6 +65,9 @@ export const defaultConfig = (): Config => ({
   exportsOutputDirectory: fromEnv('HANDOFF_OUTPUT_DIR', { default: 'exported' }),
   sitesOutputDirectory: fromEnv('HANDOFF_SITES_DIR', { default: 'out' }),
   useVariables: fromEnv('HANDOFF_USE_VARIABLES', { default: false }),
+  build: {
+    concurrency: fromEnv('HANDOFF_BUILD_CONCURRENCY', { default: DEFAULT_BUILD_CONCURRENCY }),
+  },
   reactDocgen: {
     maxDepth: 7,
     excludeDirectories: ['dist', 'build', '.next'],

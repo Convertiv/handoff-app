@@ -299,6 +299,7 @@ scalars, `null`, and functions replace the default.
 | `assets` | Icons and logos from workspace files. See [Icons and logos from files](#icons-and-logos-from-files). |
 | `exportsOutputDirectory` | Directory for fetched foundations. The default is `exported`. |
 | `sitesOutputDirectory` | Directory for build output. The default is `out`. |
+| `build.concurrency` | Number of components that build at the same time. The default is 4, or the number of CPU cores if that is lower. Set it to 1 if a build hook cannot run for several components at once. Angular and Vue components always build one at a time. |
 | `runtime.mode` | `workspace` (default) or `registry` |
 | `runtime.workspace.declarationFormat` | Format of the declarations that `checkout` writes: `ts`, `js`, or `cjs` |
 | `runtime.registryConnection` | Registry URL and token of a connected workspace |
@@ -426,6 +427,7 @@ variable that the build needs, with the names from your config.
 | `HANDOFF_WEBSOCKET_PORT` | `app.ports.websocket` | Workspace live-reload server port. The default is 3001. |
 | `HANDOFF_OUTPUT_DIR` | `exportsOutputDirectory` | Fetched output directory. The default is `exported`. |
 | `HANDOFF_SITES_DIR` | `sitesOutputDirectory` | Build output directory. The default is `out`. |
+| `HANDOFF_BUILD_CONCURRENCY` | `build.concurrency` | Number of components that build at the same time |
 
 Keep the name `HANDOFF_OUTPUT_DIR`. The documentation app also reads this
 variable directly.

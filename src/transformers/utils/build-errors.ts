@@ -6,6 +6,10 @@ import { Logger } from '../../utils/logger';
  */
 export const logBuildError = (summary: string, error: unknown): void => {
   const { message, frame, stack } = (error ?? {}) as { message?: string; frame?: string; stack?: string };
-  Logger.error(`${summary}: ${message ?? String(error)}${frame ? `\n${frame}` : ''}`);
+  const text = message ?? String(error);
+  // Vite's Sass errors already hold the frame twice in the message. Keep only the first copy.
+  const frameStart = frame ? text.indexOf(frame) : -1;
+  const details = !frame ? text : frameStart === -1 ? `${text}\n${frame}` : text.slice(0, frameStart + frame.length);
+  Logger.error(`${summary}: ${details}`);
   if (stack) Logger.debug(stack);
 };

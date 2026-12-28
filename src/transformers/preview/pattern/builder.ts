@@ -2,6 +2,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import { buildPatternDetailUrl } from '../../../artifacts/url';
 import Handoff from '../../../index';
+import { formatCount, formatDurationMs } from '../../../utils/duration';
 import { Logger } from '../../../utils/logger';
 import {
   resolveComponentArtifactPresence,
@@ -161,9 +162,9 @@ export async function processPatterns(handoff: Handoff, options?: ProcessPattern
   // Resolve the shared/global artifacts once so composed patterns reference `component/main.css` and
   // `component/main.js` only when present (deduplicated to a single global script per page).
   const sharedArtifacts = resolveSharedArtifactPresence(handoff);
+  const startedAtMs = Date.now();
 
   if (!isPartial) {
-    Logger.info(`Building ${patternIds.length} pattern(s)...`);
     const result: PatternListObject[] = [];
 
     for (const patternId of patternIds) {
@@ -176,7 +177,7 @@ export async function processPatterns(handoff: Handoff, options?: ProcessPattern
 
     await syncPatternArtifacts(handoff, result.map((p) => p.id));
     await writePatternSummaryApi(handoff, result);
-    Logger.info(`Finished building ${result.length} pattern(s).`);
+    Logger.success(`Built ${formatCount(result.length, 'pattern')} in ${formatDurationMs(Date.now() - startedAtMs)}`);
     return result;
   }
 
@@ -192,8 +193,6 @@ export async function processPatterns(handoff: Handoff, options?: ProcessPattern
   }
 
   const existingById = new Map(existingList.map((p) => [p.id, p]));
-
-  Logger.info(`Rebuilding ${onlyPatternIds.size} of ${patternIds.length} pattern(s) (incremental)...`);
 
   for (const patternId of patternIds) {
     if (onlyPatternIds.has(patternId)) {
@@ -223,7 +222,7 @@ export async function processPatterns(handoff: Handoff, options?: ProcessPattern
 
   await syncPatternArtifacts(handoff, merged.map((p) => p.id));
   await writePatternSummaryApi(handoff, merged);
-  Logger.info(`Finished incremental pattern build (${onlyPatternIds.size} recomposed).`);
+  Logger.success(`Built ${onlyPatternIds.size} of ${formatCount(patternIds.length, 'pattern')} in ${formatDurationMs(Date.now() - startedAtMs)}`);
 
   return merged;
 }

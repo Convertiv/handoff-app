@@ -305,6 +305,11 @@ export const initConfigWithMetadata = (configOverride?: Partial<Config>, context
     );
   }
 
+  const concurrency: unknown = config.build?.concurrency;
+  if (concurrency !== undefined && !(Number.isInteger(concurrency) && (concurrency as number) > 0)) {
+    throw new HandoffConfigError('build.concurrency must be a whole number, 1 or more.');
+  }
+
   try {
     resolveScreenDeclarations(config.screens, workingPath);
   } catch (error) {

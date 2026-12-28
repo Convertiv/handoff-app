@@ -417,6 +417,16 @@ export interface Config {
   exportsOutputDirectory?: EnvValue<string>;
   sitesOutputDirectory?: EnvValue<string>;
   useVariables?: EnvValue<boolean>;
+  /** Settings of the workspace component build. They do not change its output. */
+  build?: {
+    /**
+     * How many components build at the same time: a whole number, 1 or more. Set it to 1 when a build
+     * hook cannot run for several components at once. Angular and Vue components always build one at
+     * a time.
+     * @default 4, or the number of CPU cores when that is lower
+     */
+    concurrency?: EnvValue<number>;
+  };
   /**
    * Configuration for React component docs generation (handoff-docgen).
    */
@@ -643,6 +653,7 @@ export type ResolvedConfig = Omit<
   | 'exportsOutputDirectory'
   | 'sitesOutputDirectory'
   | 'useVariables'
+  | 'build'
   | 'app'
   | 'runtime'
 > & {
@@ -650,6 +661,7 @@ export type ResolvedConfig = Omit<
   exportsOutputDirectory?: string;
   sitesOutputDirectory?: string;
   useVariables?: boolean;
+  build?: { concurrency?: number };
   app?: Omit<NextAppConfig, 'ports'> & { ports?: { app: number; websocket: number } };
   runtime?: Omit<HandoffRuntimeConfig, 'registryConnection'> & {
     registryConnection?: { url?: string; accessToken?: string };

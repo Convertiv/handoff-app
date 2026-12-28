@@ -5,7 +5,9 @@ import { BuildInputs, withBuildInputs } from '../../../cache/build-inputs';
 import Handoff from '../../../index';
 import { formatDurationMs } from '../../../utils/duration';
 import { Logger } from '../../../utils/logger';
+import { withPreservedNodeEnv } from '../../../utils/node-env';
 import { collectStyleImports } from '../../utils/build';
+import { logBuildError } from '../../utils/build-errors';
 import viteBaseConfig from '../../vite-config';
 import { getComponentOutputPath } from './api';
 import { TransformComponentTokensResult } from '../types';
@@ -40,8 +42,6 @@ const buildCssBundle = async ({
   handoff: Handoff;
   inputs?: BuildInputs;
 }): Promise<void> => {
-  // Store the current NODE_ENV value
-  const oldNodeEnv = process.env.NODE_ENV;
   // Library mode turns off CSS code splitting, and Vite then rejects a CSS file as a build input.
   // A plain `.css` entry is compiled through a Sass entry that `@use`s it, which inlines it.
   const cssWrapper = path.extname(entry) === '.css' ? await writeCssWrapperEntry(entry, outputPath, outputFilename) : undefined;
@@ -92,19 +92,10 @@ const buildCssBundle = async ({
       viteConfig = handoff.config.hooks.cssBuildConfig(viteConfig);
     }
 
-    await viteBuild(withBuildInputs(viteConfig, inputs));
-  } catch (e) {
-    Logger.error(`Failed to build CSS for "${entry}"`);
-    throw e;
+    await withPreservedNodeEnv(() => viteBuild(withBuildInputs(viteConfig, inputs)));
   } finally {
     if (cssWrapper) {
       await fs.remove(cssWrapper);
-    }
-    // Restore the original NODE_ENV value
-    if (oldNodeEnv === 'development' || oldNodeEnv === 'production' || oldNodeEnv === 'test') {
-      (process.env as any).NODE_ENV = oldNodeEnv;
-    } else {
-      delete (process.env as any).NODE_ENV;
     }
   }
 };
@@ -226,9 +217,6 @@ const buildComponentCss = async (data: TransformComponentTokensResult, handoff: 
       delete data['css'];
       delete data['sharedStyles'];
     }
-  } catch (e) {
-    Logger.error(`Failed to build CSS for "${id}"`);
-    throw e;
   } finally {
     if (combinedEntry) {
       await fs.remove(combinedEntry);
@@ -251,7 +239,6 @@ export const buildMainCss = async (handoff: Handoff): Promise<void> => {
     const entryPath = stat.isDirectory() ? path.resolve(scssEntry, 'main.scss') : scssEntry;
 
     if (entryPath === scssEntry || fs.existsSync(entryPath)) {
-      Logger.info(`Building styles for global entry (${MAIN_COMPONENT_CSS_FILE})…`);
       const startedAt = Date.now();
       // Drop the previous artifact so a failed/empty rebuild cannot preserve stale global CSS that
       // would still be referenced as current.
@@ -271,9 +258,10 @@ export const buildMainCss = async (handoff: Handoff): Promise<void> => {
           loadPaths,
           handoff,
         });
-        Logger.info(`Finished building styles for global entry (${MAIN_COMPONENT_CSS_FILE}) in ${formatDurationMs(Date.now() - startedAt)}`);
-      } catch {
-        // buildCssBundle already logs failure for the entry path; ensure no stale artifact remains.
+        Logger.success(`✓ ${MAIN_COMPONENT_CSS_FILE} ${formatDurationMs(Date.now() - startedAt)}`);
+      } catch (error) {
+        logBuildError(`Failed to build global styles (${MAIN_COMPONENT_CSS_FILE}) from "${entryPath}"`, error);
+        // Ensure no stale artifact remains.
         await fs.remove(mainCssPath);
       }
     }
