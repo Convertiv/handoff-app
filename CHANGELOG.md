@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## \[2.3.0] - 2026-12-14
+## \[2.3.0] - TBD
 
 This release adds support for screens. A screen is your own view in the docs
 app. It reads the design system, renders components live, stores its own data,
@@ -61,6 +61,19 @@ workspace, and coding agents get more help to find and use Handoff.
   command to copy it into a repository.
 * `init` writes an `AGENTS.md` and runs without questions with `--yes`.
 
+### Component builds
+
+* React and Handlebars components build in parallel. A full build of 28 React
+  components takes 8 seconds instead of 41.
+* Added `build.concurrency` (`HANDOFF_BUILD_CONCURRENCY`) to set how many
+  components build at the same time. The default is 4, or the number of CPU
+  cores if that is lower.
+* The build prints one line per component and hides the Vite output.
+* The properties table shows default values for default-exported React
+  components, and real types instead of `enum` for named exports.
+* Fixed the properties table for files that export several React components.
+  It could show the properties of the wrong one.
+
 ### Other changes
 
 * A config change in `start` rebuilds only the components it affects. When the
@@ -74,6 +87,10 @@ workspace, and coding agents get more help to find and use Handoff.
 * Run `db:migrate` on the registry database. It adds the `documents` table and
   the anonymous MCP rate limits.
 * Commit `handoff/data/`. It holds the documents that screens store.
+* Build hooks can run for several components at once. If a hook keeps state
+  between calls, set `build.concurrency` to 1.
+* Saved custom previews of React components can be marked as changed after the
+  next publish, because their default values and types are read differently.
 
 ## \[2.2.0] - 2026-11-17
 
