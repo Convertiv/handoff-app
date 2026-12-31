@@ -16,9 +16,11 @@ import {
 import { RUNTIME_PACKAGES } from '../catalog/renderers';
 import { HOME_PAGE_ID, HOME_PAGE_PATH } from '../registry/content-kinds';
 import { ComponentListObject } from '../transformers/preview/types';
+import { describeBuildError } from '../transformers/utils/build-errors';
 import { createCsfStoryPreviews } from '../transformers/utils/csf';
 import { buildAndEvaluateModuleSync } from '../transformers/utils/module';
 import { ResolvedConfig, ConfigFileEntry, RuntimeConfig } from '../types/config';
+import { formatNames } from '../utils/duration';
 import { Logger } from '../utils/logger';
 import { parseMarkdown } from '../utils/markdown';
 import { collectPageSlugSegments } from '../utils/pages';
@@ -189,6 +191,23 @@ const resolveCsfComponentSource = (component: ComponentListObject): void => {
   component.entries.component = resolved.file;
 };
 
+type SkippedDeclaration = { entityId: string; declarationPath: string; error: unknown };
+
+/** Logs each distinct error once with the declarations it affects, because one broken import can fail many. */
+const logSkippedDeclarations = (skipped: SkippedDeclaration[], workingPath: string): void => {
+  const groups = new Map<string, SkippedDeclaration[]>();
+  for (const declaration of skipped) {
+    for (const { location, text } of describeBuildError(declaration.error, workingPath)) {
+      const key = `${location ?? path.relative(workingPath, declaration.declarationPath)}\n${text}`;
+      groups.set(key, [...(groups.get(key) ?? []), declaration]);
+    }
+  }
+  for (const [key, declarations] of groups) {
+    Logger.warn(`${key}\nSkipped ${formatNames(declarations.map(({ entityId }) => entityId))}`);
+    Logger.debug('Declaration error', declarations[0].error);
+  }
+};
+
 /**
  * Initializes the runtime configuration by resolving component entries,
  * SCSS/JS paths, and transformer options from the handoff config.
@@ -219,6 +238,7 @@ export const initRuntimeConfig = (
   // The id addresses artifacts, transfer routes and docs URLs, so it has to resolve to one item.
   // Components and patterns share one namespace, so one map covers both lanes.
   const declaredIds = new Map<string, string>();
+  const skippedDeclarations: SkippedDeclaration[] = [];
 
   if (!!handoff.config.entries?.scss) {
     result.entries.scss = path.resolve(handoff.workingPath, handoff.config.entries?.scss);
@@ -236,7 +256,7 @@ export const initRuntimeConfig = (
     if (!declaration) {
       const declarationFiles = getDeclarationFiles(itemBaseName);
       Logger.warn(
-        `Missing catalog declaration (use .handoff.tsx, .handoff.ts, .handoff.jsx, .handoff.js, or .handoff.cjs; see UPGRADE.md#catalog-items): ${path.resolve(itemPath, declarationFiles.join(' or '))}`
+        `${path.relative(handoff.workingPath, itemPath)} has no declaration. Add ${declarationFiles[1]} (see UPGRADE.md#catalog-items).`
       );
       continue;
     }
@@ -248,14 +268,10 @@ export const initRuntimeConfig = (
     // A declaration can be mid-edit under `start`, so every failure is a warning and the file is
     // retried on the next save. The index records it with an unknown kind, so a watcher does not
     // guess the wrong lane.
-    const skip = (message: string, error: unknown): void => {
-      // The message carries the authoring error, so it belongs in the warning rather than in a
-      // debug line the default log level hides.
-      const detail = error instanceof Error && error.message ? ` — ${error.message}` : '';
-      Logger.warn(`${message}: ${declarationPath}${detail}`);
-      Logger.debug('Declaration parse detail:', error);
+    const skip = (error: unknown): void => {
       configFileIndex.set(indexKey, { kind: 'unknown', entityId: itemBaseName });
-      result.invalidDeclarations.push({ entityId: itemBaseName, path: declarationPath, message: detail.replace(/^ — /, '') || message });
+      result.invalidDeclarations.push({ entityId: itemBaseName, path: declarationPath, message: error instanceof Error ? error.message : String(error) });
+      skippedDeclarations.push({ entityId: itemBaseName, declarationPath, error });
     };
 
     let classified: CatalogNormalizeResult;
@@ -268,7 +284,7 @@ export const initRuntimeConfig = (
         warn: (message) => Logger.warn(message),
       });
     } catch (err) {
-      skip('Declaration skipped (incomplete or invalid) — will retry on next save', err);
+      skip(err);
       continue;
     }
 
@@ -276,8 +292,8 @@ export const initRuntimeConfig = (
 
     if (takenBy) {
       Logger.warn(
-        `Catalog id "${classified.item.id}" is already declared by ${takenBy}. Skipping ${declarationPath}. ` +
-          `Give each catalog item a unique id.`
+        `Catalog id "${classified.item.id}" is already declared by ${path.relative(handoff.workingPath, takenBy)}. ` +
+          `Skipped ${path.relative(handoff.workingPath, declarationPath)}. Give each catalog item a unique id.`
       );
       result.duplicateCatalogIds.push({ id: classified.item.id, kept: takenBy, skipped: declarationPath });
       // An unknown kind makes the watcher skip a rebuild. Any other kind rebuilds the item that owns the id.
@@ -327,6 +343,7 @@ export const initRuntimeConfig = (
     result.entities.components[component.id] = component;
     configFileIndex.set(indexKey, { kind: 'component', entityId: component.id });
   }
+  logSkippedDeclarations(skippedDeclarations, handoff.workingPath);
 
   // -------------------------------------------------------------------------
   // Discover markdown pages

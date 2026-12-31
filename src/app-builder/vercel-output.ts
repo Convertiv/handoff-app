@@ -62,8 +62,6 @@ export const writeStaticVercelOutput = async (handoff: Handoff, exportDir: strin
     config.basePath = basePath;
   }
   await fs.writeFile(path.join(outputPath, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
-
-  Logger.success(`Packaged static Vercel Build Output API artifact at ${outputPath} (static/ + config.json).`);
 };
 
 /**
@@ -225,7 +223,7 @@ const copyPrerenderedStaticPages = async (appPath: string, staticOutDir: string)
     }
   }
 
-  Logger.info(`Copied ${copied} prerendered static page data file(s) into the Edge CDN layer.`);
+  Logger.debug(`Copied ${copied} prerendered static page data file(s) into the Edge CDN layer.`);
 };
 
 /**
@@ -290,9 +288,4 @@ export const writeRegistryVercelOutput = async (handoff: Handoff, options: Regis
     routes: [{ handle: 'filesystem' }, { src: '/(.*)', dest: `/${REGISTRY_FUNCTION_NAME}` }],
   };
   await fs.writeFile(path.join(outputPath, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
-
-  Logger.success(
-    `Packaged registry Vercel Build Output API artifact at ${outputPath} ` +
-      `(functions/${REGISTRY_FUNCTION_NAME}.func + static/ + config.json).`
-  );
 };

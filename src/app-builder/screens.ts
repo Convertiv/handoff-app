@@ -2,6 +2,7 @@ import chokidar from 'chokidar';
 import Handoff from '..';
 import { resolveScreenDeclarations, type ScreenFiles } from '../screens/build/declarations';
 import { generateScreens, type ScreensContext } from '../screens/build/generate';
+import { formatCount } from '../utils/duration';
 import { Logger } from '../utils/logger';
 import type { WatcherState } from './watchers/utils';
 
@@ -36,7 +37,7 @@ export const screenPackages = (handoff: Handoff): string[] =>
 /** Generate the screen files into the staged app. Throws `ScreenBuildError` listing every screen problem. */
 export const generateAppScreens = async (handoff: Handoff, appPath: string): Promise<void> => {
   const { manifest } = await generateScreens(contextOf(handoff), appPath);
-  if (manifest.screens.length > 0) Logger.info(`Checked ${manifest.screens.length} screen${manifest.screens.length === 1 ? '' : 's'}.`);
+  if (manifest.screens.length > 0) Logger.debug(`Checked ${formatCount(manifest.screens.length, 'screen')}`);
 };
 
 /**
@@ -80,7 +81,7 @@ export const watchScreens = (handoff: Handoff, appPath: string, state: WatcherSt
     }
     try {
       const { changed } = await generateScreens(contextOf(handoff), appPath);
-      if (changed) Logger.success('Screens updated.');
+      if (changed) Logger.success('Screens updated');
     } catch (error) {
       // The dev server keeps the last good files; the next save tries again.
       Logger.error(error instanceof Error ? error.message : String(error));

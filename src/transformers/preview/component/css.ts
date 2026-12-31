@@ -151,7 +151,6 @@ const writeCombinedStyleEntry = async (sources: string[], outputPath: string, id
 
 const buildComponentCss = async (data: TransformComponentTokensResult, handoff: Handoff, inputs?: BuildInputs) => {
   const id = data.id;
-  Logger.debug(`buildComponentCss`, id);
   const outputPath = getComponentOutputPath(handoff);
   const builtCssPath = path.resolve(outputPath, `${id}.css`);
   const sources = await resolveStyleSources(data, handoff);
@@ -258,9 +257,9 @@ export const buildMainCss = async (handoff: Handoff): Promise<void> => {
           loadPaths,
           handoff,
         });
-        Logger.success(`✓ ${MAIN_COMPONENT_CSS_FILE} ${formatDurationMs(Date.now() - startedAt)}`);
+        Logger.debug(`Built ${MAIN_COMPONENT_CSS_FILE} in ${formatDurationMs(Date.now() - startedAt)}`);
       } catch (error) {
-        logBuildError(`Failed to build global styles (${MAIN_COMPONENT_CSS_FILE}) from "${entryPath}"`, error);
+        logBuildError(`Global style build failed: ${path.relative(handoff.workingPath, entryPath)}`, error, handoff.workingPath);
         // Ensure no stale artifact remains.
         await fs.remove(mainCssPath);
       }

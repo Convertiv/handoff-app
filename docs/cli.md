@@ -41,7 +41,7 @@ Every command except `init` accepts these options:
 | --- | --- |
 | `-c, --config <file>` | Load this config file, relative to the working directory, instead of `handoff.config.*` |
 | `--profile <name>` | Merge `handoff.config.<name>.*` onto the base config, and use the registry login of this profile. Has priority over `HANDOFF_PROFILE`. |
-| `-d, --debug` | Show debug logs |
+| `-d, --debug` | Show debug logs: each component build, stack traces, and the time and source of every line |
 | `-f, --force` | Force the action. The effect depends on the command. |
 | `--help` | Show the help of the command |
 

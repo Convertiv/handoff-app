@@ -1,6 +1,6 @@
 import { CommandModule } from 'yargs';
 import { SharedArgs } from '../types';
-import { createHandoff, getSharedOptions } from '../utils';
+import { createHandoff, getSharedOptions, logHeader, runBuildCommand } from '../utils';
 
 export interface DevArgs extends SharedArgs {}
 
@@ -11,8 +11,9 @@ const command: CommandModule<{}, DevArgs> = {
     return getSharedOptions(yargs);
   },
   handler: async (args: DevArgs) => {
+    logHeader(args);
     const handoff = createHandoff(args);
-    await handoff.dev();
+    await runBuildCommand(() => handoff.dev());
   },
 };
 

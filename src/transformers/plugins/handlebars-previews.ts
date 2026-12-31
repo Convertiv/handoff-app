@@ -4,7 +4,9 @@ import { Types as CoreTypes } from 'handoff-core';
 import path from 'path';
 import { Plugin, normalizePath } from 'vite';
 import Handoff from '../..';
+import type { BuildInputs } from '../../cache/build-inputs';
 import { Logger } from '../../utils/logger';
+import { recordBuildError } from '../utils/build-errors';
 import { addFigmaInstancePreviews } from '../preview/component/previews';
 import { TransformComponentTokensResult } from '../preview/types';
 import {
@@ -172,12 +174,14 @@ function generateHandlebarsClientSource(
  * @param componentData - Component transformation data
  * @param documentationComponents - Documentation components
  * @param handoff - Handoff instance
+ * @param inputs - Records a preview that fails, so the other previews still build
  * @returns Vite plugin for Handlebars previews
  */
 export function handlebarsPreviewsPlugin(
   componentData: TransformComponentTokensResult,
   documentationComponents: CoreTypes.IDocumentationObject['components'],
-  handoff: Handoff
+  handoff: Handoff,
+  inputs: BuildInputs
 ): Plugin {
   return {
     name: PLUGIN_CONSTANTS.PLUGIN_NAME,
@@ -260,7 +264,7 @@ export function handlebarsPreviewsPlugin(
           
           Logger.debug(`Generated Handlebars preview: ${componentId}-${previewKey}`);
         } catch (err) {
-          Logger.error(`Failed to generate Handlebars preview for ${componentId}-${previewKey}`, err);
+          recordBuildError(inputs, `Preview "${previewKey}"`, err);
         }
       }
 
@@ -277,26 +281,21 @@ export function handlebarsPreviewsPlugin(
             fields: context.fields,
             title: context.title,
           }),
-          handoff,
-          componentId
+          handoff
         );
-        if (clientBundle) {
-          this.emitFile({ type: 'asset', fileName: clientArtifactFileName(componentId), source: clientBundle });
-          this.emitFile({
-            type: 'asset',
-            fileName: renderShellFileName(componentId),
-            source: frameDocumentFor(
-              componentData.type,
-              generateRenderShellDocument({ componentId, title: componentData.title || componentId, head: '' })
-            ),
-          });
-          componentData.customPreview = { renderUrl: renderShellArtifactPath(componentId) };
-        } else {
-          delete componentData.customPreview;
-        }
+        this.emitFile({ type: 'asset', fileName: clientArtifactFileName(componentId), source: clientBundle });
+        this.emitFile({
+          type: 'asset',
+          fileName: renderShellFileName(componentId),
+          source: frameDocumentFor(
+            componentData.type,
+            generateRenderShellDocument({ componentId, title: componentData.title || componentId, head: '' })
+          ),
+        });
+        componentData.customPreview = { renderUrl: renderShellArtifactPath(componentId) };
       } catch (err) {
         delete componentData.customPreview;
-        Logger.error(`Failed to build the custom preview shell for ${componentId}`, err);
+        recordBuildError(inputs, 'Custom preview', err);
       }
 
       // Update component data with results

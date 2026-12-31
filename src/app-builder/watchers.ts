@@ -7,6 +7,8 @@ import { buildPatterns } from '../pipeline/patterns';
 import processComponents, { ComponentSegment } from '../transformers/preview/component/builder';
 import { buildMainCss } from '../transformers/preview/component/css';
 import { buildMainJS } from '../transformers/preview/component/javascript';
+import { type ComponentBuildFailure, logComponentFailures } from '../transformers/utils/build-errors';
+import { formatCount, formatDurationMs, formatNames } from '../utils/duration';
 import { Logger } from '../utils/logger';
 import { isPathInside, normalizePathForCompare } from '../utils/path';
 import { persistClientConfig } from './client-config';
@@ -28,19 +30,25 @@ export type { WatcherState } from './watchers/utils';
  * Watches the working public directory for changes and updates the app.
  */
 export const watchPublicDirectory = (handoff: Handoff, wss: (msg: string) => void, state: WatcherState, chokidarConfig: chokidar.WatchOptions) => {
+  // Component builds write here, and they log their own result.
+  const generatedDirectory = path.resolve(handoff.workingPath, 'public', 'api');
+  let hasUserChange = false;
   if (fs.existsSync(path.resolve(handoff.workingPath, 'public'))) {
-    chokidar.watch(path.resolve(handoff.workingPath, 'public'), chokidarConfig).on('all', async (event, path) => {
+    chokidar.watch(path.resolve(handoff.workingPath, 'public'), chokidarConfig).on('all', async (event, file) => {
       switch (event) {
         case 'add':
         case 'change':
         case 'unlink':
+          hasUserChange ||= !isPathInside(file, generatedDirectory);
           await scheduleHandler(state, 'publicDirectory', async () => {
             try {
-              Logger.warn('Public directory changed. Handoff will ingest the new data...');
+              const isUserChange = hasUserChange;
+              hasUserChange = false;
               await syncPublicFiles(handoff);
+              if (isUserChange) Logger.success('Public files updated');
               wss(JSON.stringify({ type: 'reload' }));
             } catch (e) {
-              Logger.error('Error syncing public directory:', e);
+              Logger.error('Could not update the public files', e);
             }
           });
           break;
@@ -67,31 +75,23 @@ export const watchAppSource = (handoff: Handoff, initializeProjectApp: (handoff:
           try {
             await initializeProjectApp(handoff);
           } catch (e) {
-            Logger.error('Error initializing project app:', e);
+            Logger.error('Could not update the app', e);
           }
           break;
       }
     });
 };
 
+const PAGE_EVENT_VERBS: Partial<Record<string, string>> = { add: 'added', change: 'changed', unlink: 'removed' };
+
 /**
  * Watches the user's pages directory for changes.
  */
 export const watchPages = (handoff: Handoff, chokidarConfig: chokidar.WatchOptions) => {
   if (fs.existsSync(path.resolve(handoff.workingPath, 'pages'))) {
-    chokidar.watch(path.resolve(handoff.workingPath, 'pages'), chokidarConfig).on('all', async (event, path) => {
-      switch (event) {
-        case 'add':
-        case 'change':
-        case 'unlink':
-          try {
-            Logger.warn(`Doc page ${event}ed. Please reload browser to see changes...`);
-            Logger.debug(`Path: ${path}`);
-          } catch (e) {
-            Logger.error('Error watching pages:', e);
-          }
-          break;
-      }
+    chokidar.watch(path.resolve(handoff.workingPath, 'pages'), chokidarConfig).on('all', (event, file) => {
+      const verb = PAGE_EVENT_VERBS[event];
+      if (verb) Logger.info(`${path.relative(handoff.workingPath, file)} ${verb}, reload the browser`);
     });
   }
 };
@@ -136,7 +136,7 @@ export const watchGlobalEntries = (handoff: Handoff, state: WatcherState, chokid
       case 'unlink':
         await scheduleHandler(state, 'globalEntries', async () => {
           try {
-            Logger.warn('Global entry changed. Rebuilding bundles and components...');
+            Logger.info(`${path.relative(handoff.workingPath, file)} changed`);
 
             const shouldRebuildMainCss = !!scssEntry && scssPathsToWatch.some((watchPath) => isPathInside(file, watchPath));
             const shouldRebuildMainJs = !!jsEntry && jsPathsToWatch.some((watchPath) => isPathInside(file, watchPath));
@@ -152,12 +152,24 @@ export const watchGlobalEntries = (handoff: Handoff, state: WatcherState, chokid
             await processComponents(handoff);
             await runAllFinalizers(handoff);
           } catch (e) {
-            Logger.error('Error rebuilding after global entry change:', e);
+            Logger.error('Rebuild failed', e);
           }
         });
         break;
     }
   });
+};
+
+/** Names the components whose own files changed, and counts the others that import those files. */
+const describeRebuiltComponents = (handoff: Handoff, changedFiles: string[], builtIds: string[]): string => {
+  const isChanged = (componentId: string): boolean => {
+    const directory = handoff.runtimeConfig?.entities.components[componentId]?.path;
+    return !!directory && changedFiles.some((file) => isPathInside(file, directory));
+  };
+  const changedIds = builtIds.filter(isChanged);
+  const dependentCount = builtIds.length - changedIds.length;
+  if (changedIds.length === 0) return formatNames(builtIds);
+  return dependentCount > 0 ? `${formatNames(changedIds)} and ${formatCount(dependentCount, 'dependent')}` : formatNames(changedIds);
 };
 
 const changedComponentFiles = new WeakMap<WatcherState, Set<string>>();
@@ -228,14 +240,16 @@ export const watchRuntimeComponents = (
         }
       }
 
+      const failures: ComponentBuildFailure[] = [];
       // One component that fails to build must not keep the others stale.
       const build = async (componentId: string, segment?: ComponentSegment) => {
         try {
-          await processComponents(handoff, componentId, segment);
+          await processComponents(handoff, componentId, segment, { failures });
         } catch (e) {
-          Logger.error(`Error processing component "${componentId}":`, e);
+          failures.push({ componentId, step: 'Build failed', error: e });
         }
       };
+      const startedAtMs = Date.now();
       for (const componentId of fullBuildIds) {
         segmentsById.delete(componentId);
         await build(componentId);
@@ -246,6 +260,13 @@ export const watchRuntimeComponents = (
 
       const rebuiltIds = [...fullBuildIds, ...segmentsById.keys()];
       if (rebuiltIds.length === 0) return;
+      logComponentFailures(failures, handoff.workingPath);
+      const failedIds = new Set(failures.map(({ componentId }) => componentId));
+      const builtIds = rebuiltIds.filter((componentId) => !failedIds.has(componentId));
+      if (builtIds.length > 0) {
+        const subject = describeRebuiltComponents(handoff, files, builtIds);
+        Logger.success(`Built ${subject} in ${formatDurationMs(Date.now() - startedAtMs)}`);
+      }
       const previewsUnchanged =
         fullBuildIds.size === 0 &&
         Array.from(segmentsById.values()).every((segments) =>
@@ -253,7 +274,7 @@ export const watchRuntimeComponents = (
         );
       await runAllFinalizers(handoff, previewsUnchanged ? { skipPatternFinalizer: true } : { patternRebuildComponentIds: rebuiltIds });
     } catch (e) {
-      Logger.error('Error processing component:', e);
+      Logger.error('Rebuild failed', e);
     }
   };
 
@@ -326,7 +347,7 @@ export const watchRuntimeConfiguration = (handoff: Handoff, state: WatcherState)
                 // out of the watch set - chokidar stops tracking a watched file once it is
                 // deleted - and a later valid save is never seen.
                 reloadFailed = true;
-                Logger.error('Error reloading runtime configuration:', e);
+                Logger.error(`Could not reload ${path.relative(handoff.workingPath, changedFile)}`, e);
               }
 
               watchRuntimeComponents(handoff, state, getRuntimeComponentsPathsToWatch(handoff));
@@ -343,6 +364,7 @@ export const watchRuntimeConfiguration = (handoff: Handoff, state: WatcherState)
               let finalizeContext: FinalizeContext | undefined;
 
               if (wasMainConfig || handoff.isMainConfigFile(changedFile)) {
+                Logger.info(`${path.relative(handoff.workingPath, changedFile)} changed`);
                 await state.refreshScreens?.();
                 const builtIds = new Set<string>();
                 await processComponents(handoff, undefined, undefined, { builtIds });
@@ -359,7 +381,7 @@ export const watchRuntimeConfiguration = (handoff: Handoff, state: WatcherState)
               } else if (entryAfter?.kind === 'unknown') {
                 // The file did not parse. It stays watched, so the next valid save rebuilds it.
                 // Guessing a lane here would rebuild the wrong entity.
-                Logger.warn(`Declaration is not valid yet; skipping rebuild: ${changedFile}`);
+                Logger.debug(`Declaration is not valid yet; skipping rebuild: ${changedFile}`);
               } else if (handle) {
                 await handle.apply(handoff, entryAfter?.entityId);
               } else if (entryAfter?.kind === 'pattern') {
@@ -371,7 +393,7 @@ export const watchRuntimeConfiguration = (handoff: Handoff, state: WatcherState)
 
               await runAllFinalizers(handoff, finalizeContext);
             } catch (e) {
-              Logger.error('Error reloading runtime configuration:', e);
+              Logger.error('Rebuild failed', e);
             }
           });
           break;
@@ -457,7 +479,7 @@ const watchEntityDirectories = (handoff: Handoff, state: WatcherState, chokidarC
 
     await scheduleHandler(state, `${scheduleKeyPrefix}:${dirName}`, async () => {
       try {
-        Logger.warn(`New ${entityLabel} detected: ${dirName}. Reloading configuration...`);
+        Logger.info(`New ${entityLabel}: ${dirName}`);
 
         // Snapshot ids before reload so we can tell whether the new entity
         // was successfully registered afterwards.
@@ -485,13 +507,12 @@ const watchEntityDirectories = (handoff: Handoff, state: WatcherState, chokidarC
         // If no new ids appeared after reload the file was empty or invalid.
         // Skip the build — watchRuntimeConfiguration will fire when it is saved.
         if (addedIds.length === 0) {
-          Logger.warn(`${entityLabel} "${dirName}" config is empty or incomplete — build will run automatically once the file is saved.`);
           return;
         }
 
         await onDetected(handoff, { dirName, addedIds });
       } catch (e) {
-        Logger.error(`Error processing new ${entityLabel}:`, e);
+        Logger.error(`Could not add ${entityLabel} "${dirName}"`, e);
       }
     });
   });

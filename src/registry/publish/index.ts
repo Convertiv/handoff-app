@@ -277,7 +277,7 @@ const NO_BUILD_FAILURES: BuildFailures = { componentIds: new Set(), invalidDecla
 const countInvalidDeclarations = (failures: BuildFailures, ids: string[] | undefined): number => {
   if (ids) return 0;
   for (const declaration of failures.invalidDeclarations) {
-    Logger.error(`  - ${declaration}: the declaration did not load. The warning above gives the cause.`);
+    Logger.error(`${declaration}: the declaration did not load. The warning above gives the cause.`);
   }
   return failures.invalidDeclarations.length;
 };
@@ -416,7 +416,7 @@ const uploadEntities = async (
       `${unchanged} unchanged${failed.length ? `, ${failed.length} failed` : ''}.`
   );
   for (const failure of failed) {
-    Logger.error(`  - ${failure.id}: ${failure.message}`);
+    Logger.error(`${failure.id}: ${failure.message}`);
   }
   return failed.length;
 };

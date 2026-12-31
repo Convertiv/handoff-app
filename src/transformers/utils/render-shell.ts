@@ -280,9 +280,8 @@ export const generateRenderShellDocument = (input: { componentId: string; title:
 export const bundleClientSource = async (
   source: string,
   handoff: { workingPath: string; modulePath: string; config?: any },
-  componentId: string,
   resolveDir: string = process.cwd()
-): Promise<string | null> => {
+): Promise<string> => {
   const config: esbuild.BuildOptions = {
     ...DEFAULT_CLIENT_BUILD_CONFIG,
     logLevel: 'silent',
@@ -290,17 +289,9 @@ export const bundleClientSource = async (
     plugins: [createReactResolvePlugin(handoff.workingPath, handoff.modulePath)],
   };
   const hooked = handoff.config?.hooks?.clientBuildConfig ? handoff.config.hooks.clientBuildConfig(config) : config;
-  try {
-    const result = await esbuild.build(withStyleLoaders(hooked));
-    if (result.warnings.length > 0) {
-      (await esbuild.formatMessages(result.warnings, { kind: 'warning', color: true })).forEach((message) => Logger.warn(message));
-    }
-    return result.outputFiles[0].text;
-  } catch (error: any) {
-    Logger.error(`Failed to build the client bundle for ${componentId}`);
-    if (error.errors) {
-      (await esbuild.formatMessages(error.errors, { kind: 'error', color: true })).forEach((message) => Logger.error(message));
-    }
-    return null;
+  const result = await esbuild.build(withStyleLoaders(hooked));
+  if (result.warnings.length > 0) {
+    (await esbuild.formatMessages(result.warnings, { kind: 'warning', color: true })).forEach((message) => Logger.warn(message));
   }
+  return result.outputFiles[0].text;
 };

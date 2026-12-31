@@ -11,7 +11,7 @@ Builds and runs the Next.js documentation app from runtime config + generated pr
 2. **Build component artifacts**
    - Production: `buildComponents` + `buildPatterns`, with `failOnError`. After building every component, `processComponents` throws `ComponentBuildError` for the components that failed and the declarations that did not load (`runtimeConfig.invalidDeclarations`). The build stops before `next build`.
    - Publish: a bulk build catches the error, skips the failed items and the patterns that compose them, publishes the rest, and exits non-zero.
-   - Watch mode: `processComponents(handoff)` without `failOnError`. A failure is logged and the watchers keep running.
+   - Watch mode: `processComponents(handoff)` without `failOnError`. Each distinct error is logged once, with the components it affects, and the watchers keep running.
    - Every full component build uses the build cache to skip unchanged components (see `src/cache`).
 
 3. **Build global bundles**
@@ -19,7 +19,7 @@ Builds and runs the Next.js documentation app from runtime config + generated pr
 
 4. **Run/watch**
    - Production: run `next build` and publish static output.
-   - Watch: run `next dev` + WebSocket + chokidar watchers.
+   - Watch: run `next dev` + WebSocket + chokidar watchers. `runNextDev()` replaces the Next banner with one ready message and passes the other lines through.
 
 5. **Incremental rebuild behavior** (`watchers.ts`)
    - Source entry change (or a file in a `templates` entry directory) -> targeted component segment rebuild.

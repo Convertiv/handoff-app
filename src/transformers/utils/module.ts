@@ -1,4 +1,5 @@
 import esbuild from 'esbuild';
+import { Logger } from '../../utils/logger';
 import { ModuleEvaluationResult } from '../types';
 import { DEFAULT_SSR_BUILD_CONFIG, withStyleLoaders } from './build';
 
@@ -6,6 +7,8 @@ function createModuleBuildConfig(entryPath: string, handoff: any): esbuild.Build
   const defaultBuildConfig: esbuild.BuildOptions = {
     ...DEFAULT_SSR_BUILD_CONFIG,
     entryPoints: [entryPath],
+    // The caller reports an error. esbuild would also write it straight to the terminal.
+    logLevel: 'silent',
   };
 
   const hookedBuildConfig = handoff.config?.hooks?.ssrBuildConfig
@@ -14,6 +17,11 @@ function createModuleBuildConfig(entryPath: string, handoff: any): esbuild.Build
 
   return withStyleLoaders(hookedBuildConfig);
 }
+
+const logWarnings = (warnings: esbuild.Message[]): void => {
+  if (warnings.length === 0) return;
+  esbuild.formatMessagesSync(warnings, { kind: 'warning', color: true }).forEach((message) => Logger.warn(message));
+};
 
 function evaluateBuiltModule(code: string): ModuleEvaluationResult {
   const mod: any = { exports: {} };
@@ -34,6 +42,7 @@ export async function buildAndEvaluateModule(
 ): Promise<ModuleEvaluationResult> {
   const buildConfig = createModuleBuildConfig(entryPath, handoff);
   const build = await esbuild.build(buildConfig);
+  logWarnings(build.warnings);
   const { text: code } = build.outputFiles[0];
   return evaluateBuiltModule(code);
 }
@@ -48,6 +57,7 @@ export function buildAndEvaluateModuleSync(
 ): ModuleEvaluationResult {
   const buildConfig = createModuleBuildConfig(entryPath, handoff);
   const build = esbuild.buildSync(buildConfig);
+  logWarnings(build.warnings);
   const { text: code } = build.outputFiles[0];
   return evaluateBuiltModule(code);
 }

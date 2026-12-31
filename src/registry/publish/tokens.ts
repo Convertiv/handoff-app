@@ -121,7 +121,7 @@ export const publishTokens = async (handoff: Handoff, selection?: string[]): Pro
   );
   if (failed.length > 0) {
     for (const failure of failed) {
-      Logger.error(`  - ${failure.id}: ${failure.message}`);
+      Logger.error(`${failure.id}: ${failure.message}`);
     }
     throw new PublishError(`${failed.length} token set(s) failed to publish.`);
   }

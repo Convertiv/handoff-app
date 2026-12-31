@@ -132,7 +132,7 @@ export const publishAssets = async (handoff: Handoff, selection?: string[]): Pro
   );
   if (failed.length > 0) {
     for (const failure of failed) {
-      Logger.error(`  - ${failure.collection}: ${failure.message}`);
+      Logger.error(`${failure.collection}: ${failure.message}`);
     }
     throw new PublishError(`${failed.length} asset collection(s) failed to publish.`);
   }

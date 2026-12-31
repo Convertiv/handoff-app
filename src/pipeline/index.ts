@@ -35,7 +35,7 @@ const pipeline = async (handoff: Handoff, build?: boolean) => {
 
   let documentationObject;
   if (useFigma) {
-    Logger.success(`Starting Handoff Figma data pipeline. Checking for environment and config.`);
+    Logger.debug('Checking the Figma environment and config');
     await validateFigmaAuth(handoff);
     documentationObject = await figmaExtract(handoff);
   } else {

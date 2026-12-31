@@ -6,6 +6,7 @@ import { buildComponentDetailUrl } from '../../../artifacts/url';
 import type { RendererKind, SourceFormat } from '../../../catalog/renderers';
 import {
   BuildCache,
+  BuildInputs,
   BuiltComponentSources,
   checkOutputExists,
   collectBuildInputFiles,
@@ -29,7 +30,7 @@ import Handoff from '../../../index';
 import { formatCount, formatDurationMs } from '../../../utils/duration';
 import { Logger } from '../../../utils/logger';
 import { runPool } from '../../../utils/pool';
-import { logBuildError } from '../../utils/build-errors';
+import { type ComponentBuildFailure, logComponentFailures, recordBuildError } from '../../utils/build-errors';
 import { ensureIds } from '../../utils/schema';
 import { ComponentListObject, ComponentType, OptionalPreviewRender, TransformComponentTokensResult } from '../types';
 import { getComponentOutputPath, readComponentApi, readComponentMetadataApi, writeComponentApi } from './api';
@@ -122,6 +123,7 @@ const getBuildPreviews = (data: TransformComponentTokensResult): { [key: string]
 type ComponentBuildOutcome = {
   summary: ComponentListObject;
   failed: boolean;
+  errors: BuildInputs['errors'];
   sources?: BuiltComponentSources;
   sharedStyles?: string;
 };
@@ -137,7 +139,7 @@ const buildFinishMessage = (data: TransformComponentTokensResult, plan: Componen
     plan.previews && previewCount > 0 ? formatCount(previewCount, 'preview') : '',
   ].filter(Boolean);
   const details = [parts.join(', '), reason].filter(Boolean).join('; ');
-  return `✓ ${data.id} ${formatDurationMs(elapsedMs)}${details ? ` (${details})` : ''}`;
+  return `Built ${data.id} in ${formatDurationMs(elapsedMs)}${details ? ` (${details})` : ''}`;
 };
 
 /**
@@ -178,10 +180,10 @@ export class ComponentBuildError extends Error {
     readonly invalidDeclarations: string[] = []
   ) {
     const parts = [
-      componentIds.length ? `${componentIds.length} component(s) failed to build: ${componentIds.join(', ')}` : '',
-      invalidDeclarations.length ? `${invalidDeclarations.length} declaration(s) did not load: ${invalidDeclarations.join(', ')}` : '',
+      componentIds.length ? `${formatCount(componentIds.length, 'component')} failed to build: ${componentIds.join(', ')}` : '',
+      invalidDeclarations.length ? `${formatCount(invalidDeclarations.length, 'declaration')} did not load: ${invalidDeclarations.map((file) => path.basename(file)).join(', ')}` : '',
     ].filter(Boolean);
-    super(`${parts.join('. ')}. The errors above give the cause of each.`);
+    super(parts.join('\n'));
     this.name = 'ComponentBuildError';
   }
 }
@@ -205,6 +207,11 @@ export type ProcessComponentsOptions = {
   failOnError?: boolean;
   /** Collects the id of each component this run built. Components the cache skipped are not added. */
   builtIds?: Set<string>;
+  /**
+   * Collects the failures of this run and leaves the log to the caller, which can then report several
+   * runs as one. Without it, the run logs its own result.
+   */
+  failures?: ComponentBuildFailure[];
 };
 
 /**
@@ -220,9 +227,6 @@ export async function processComponents(
   segmentToProcess?: ComponentSegment,
   options: ProcessComponentsOptions = {}
 ): Promise<ComponentListObject[]> {
-  // Every component of a renderer fails the same way on a setup problem, so its message prints once.
-  const reportedSetupErrors = new Set<string>();
-
   const documentationObject = await handoff.getDocumentationObject();
   const components = documentationObject?.components ?? ({} as CoreTypes.IDocumentationObject['components']);
   // Resolve the component set through the storage-agnostic store (v2). The filesystem store is a
@@ -400,8 +404,7 @@ export async function processComponents(
       try {
         data = await buildComponentCss(data, handoff, inputs);
       } catch (error) {
-        inputs.failed = true;
-        logBuildError(`Style build failed for component "${runtimeComponentId}"`, error);
+        recordBuildError(inputs, 'Style build failed', error);
       }
     }
     // Build previews (HTML, snapshots, etc) if needed.
@@ -415,11 +418,6 @@ export async function processComponents(
         components,
         inputs
       );
-    }
-
-    if (inputs.setupError && !reportedSetupErrors.has(inputs.setupError)) {
-      reportedSetupErrors.add(inputs.setupError);
-      Logger.error(inputs.setupError);
     }
 
     /**
@@ -437,7 +435,7 @@ export async function processComponents(
     data.previews = getDocumentedPreviews(data.previews);
 
     if (!inputs.failed && runsViteBuildSteps) {
-      Logger.success(buildFinishMessage(data, buildPlan, Date.now() - viteBuildStartedAtMs, rebuildReasons.get(runtimeComponentId)));
+      Logger.debug(buildFinishMessage(data, buildPlan, Date.now() - viteBuildStartedAtMs, rebuildReasons.get(runtimeComponentId)));
     }
 
     // Write the updated component data to the API file for external access and caching.
@@ -475,7 +473,7 @@ export async function processComponents(
       }
     }
 
-    return { summary, failed: inputs.failed, sources, sharedStyles: data.sharedStyles };
+    return { summary, failed: inputs.failed, errors: inputs.errors, sources, sharedStyles: data.sharedStyles };
   };
 
   const requestedIds = id ? [id] : allComponentIds;
@@ -488,29 +486,39 @@ export async function processComponents(
   const startedAtMs = Date.now();
 
   const skippedCount = requestedIds.length - idsToBuild.length;
-  if (idsToBuild.length === 0) {
-    if (skippedCount > 0) Logger.info(`All ${formatCount(skippedCount, 'component')} unchanged`);
-  } else if (!id) {
-    const total = skippedCount > 0 ? `${idsToBuild.length} of ${requestedIds.length} components` : formatCount(idsToBuild.length, 'component');
-    const note = skippedCount > 0 ? ` (${skippedCount} unchanged)` : globalDepsChanged && cache ? ' (global dependencies or build settings changed)' : '';
-    Logger.info(`Building ${total}${note}…`);
-  }
+  const endProgress = !id && idsToBuild.length > 0 ? Logger.progress(`Building ${formatCount(idsToBuild.length, 'component')}`) : undefined;
 
-  await runPool(parallelIds, poolSize, async (componentId) => {
-    const build = () => buildComponent(componentId);
-    // A single build prints its log directly.
-    outcomes.set(componentId, await (poolSize > 1 ? Logger.grouped(build) : build()));
-  });
-  for (const componentId of serialIds) {
-    outcomes.set(componentId, await buildComponent(componentId));
+  try {
+    await runPool(parallelIds, poolSize, async (componentId) => {
+      const build = () => buildComponent(componentId);
+      // A single build prints its log directly.
+      outcomes.set(componentId, await (poolSize > 1 ? Logger.grouped(build) : build()));
+    });
+    for (const componentId of serialIds) {
+      outcomes.set(componentId, await buildComponent(componentId));
+    }
+  } finally {
+    endProgress?.();
   }
 
   // Builds finish in any order, so read the results in catalog order.
   const built = idsToBuild.map((componentId) => outcomes.get(componentId));
   const failedIds = idsToBuild.filter((componentId) => outcomes.get(componentId).failed);
-  if (idsToBuild.length > 1) {
-    const failedNote = failedIds.length > 0 ? ` (${failedIds.length} failed)` : '';
-    Logger.success(`Built ${idsToBuild.length} components in ${formatDurationMs(Date.now() - startedAtMs)}${failedNote}`);
+  const failures = idsToBuild.flatMap((componentId) =>
+    outcomes.get(componentId).errors.map(({ step, error }) => ({ componentId, step, error }))
+  );
+  if (options.failures) {
+    options.failures.push(...failures);
+  } else {
+    logComponentFailures(failures, handoff.workingPath);
+    const builtCount = idsToBuild.length - failedIds.length;
+    const skippedNote = skippedCount > 0 ? ` (${skippedCount} unchanged)` : '';
+    if (builtCount > 0) {
+      const subject = id ?? formatCount(builtCount, 'component');
+      Logger.success(`Built ${subject} in ${formatDurationMs(Date.now() - startedAtMs)}${skippedNote}`);
+    } else if (idsToBuild.length === 0 && skippedCount > 0) {
+      Logger.success(`${formatCount(skippedCount, 'component')} unchanged`);
+    }
   }
 
   // Every component with shared styles writes the same file. The last one in catalog order wins.

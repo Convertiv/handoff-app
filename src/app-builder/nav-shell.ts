@@ -65,5 +65,5 @@ export const generateNavShell = async (handoff: Handoff, appPath: string, includ
   await fs.ensureDir(path.dirname(target));
   await fs.writeJson(target, shell, { spaces: 2 });
 
-  Logger.info(`Baked navigation shell (${shell.length} sections) to ${NAV_SHELL_RELATIVE_PATH}.`);
+  Logger.debug(`Baked navigation shell (${shell.length} sections) to ${NAV_SHELL_RELATIVE_PATH}.`);
 };

@@ -1,12 +1,12 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { InlineConfig, build as viteBuild } from 'vite';
-import { BuildInputs, withBuildInputs } from '../../../cache/build-inputs';
+import { BuildInputs, createBuildInputs, withBuildInputs } from '../../../cache/build-inputs';
 import Handoff from '../../../index';
 import { formatDurationMs } from '../../../utils/duration';
 import { Logger } from '../../../utils/logger';
 import { withPreservedNodeEnv } from '../../../utils/node-env';
-import { logBuildError } from '../../utils/build-errors';
+import { logBuildError, recordBuildError } from '../../utils/build-errors';
 import viteBaseConfig from '../../vite-config';
 import { getComponentOutputPath } from './api';
 import { TransformComponentTokensResult } from '../types';
@@ -75,7 +75,7 @@ const buildJsBundle = async (
 export const buildComponentJs = async (
   data: TransformComponentTokensResult,
   handoff: Handoff,
-  inputs?: BuildInputs
+  inputs: BuildInputs = createBuildInputs()
 ): Promise<TransformComponentTokensResult> => {
   const id = data.id;
   const outputPath = getComponentOutputPath(handoff);
@@ -107,8 +107,7 @@ export const buildComponentJs = async (
         inputs
       );
     } catch (e) {
-      if (inputs) inputs.failed = true;
-      logBuildError(`Failed to bundle JS for component "${id}" (${id}.js)`, e);
+      recordBuildError(inputs, 'Script build failed', e);
       return data;
     }
 
@@ -120,8 +119,7 @@ export const buildComponentJs = async (
       delete data['jsCompiled'];
     }
   } catch (e) {
-    if (inputs) inputs.failed = true;
-    logBuildError(`JS build failed for component "${id}"`, e);
+    recordBuildError(inputs, 'Script build failed', e);
   }
 
   return data;
@@ -150,7 +148,7 @@ export const buildMainJS = async (handoff: Handoff): Promise<void> => {
   // No usable global JS entry: drop any stale artifact and emit nothing to reference.
   if (!entry || !fs.existsSync(path.resolve(entry))) {
     if (entry) {
-      Logger.warn(`Global JS entry "${entry}" was not found; removing stale ${MAIN_COMPONENT_JS_FILE}.`);
+      Logger.warn(`entries.js not found: ${path.relative(handoff.workingPath, entry)}`);
     }
     await fs.remove(mainJsPath);
     return;
@@ -174,12 +172,12 @@ export const buildMainJS = async (handoff: Handoff): Promise<void> => {
     );
 
     if (await fs.pathExists(mainJsPath)) {
-      Logger.success(`✓ ${MAIN_COMPONENT_JS_FILE} ${formatDurationMs(Date.now() - startedAt)}`);
+      Logger.debug(`Built ${MAIN_COMPONENT_JS_FILE} in ${formatDurationMs(Date.now() - startedAt)}`);
     } else {
-      Logger.error(`Global script build produced no ${MAIN_COMPONENT_JS_FILE} from "${entry}".`);
+      Logger.error(`entries.js produced no output: ${path.relative(handoff.workingPath, entry)}`);
     }
   } catch (e) {
-    logBuildError(`Failed to build global script (${MAIN_COMPONENT_JS_FILE}) from "${entry}"`, e);
+    logBuildError(`Global script build failed: ${path.relative(handoff.workingPath, entry)}`, e, handoff.workingPath);
     // Ensure a partial/failed build leaves no stale or broken artifact behind.
     await fs.remove(mainJsPath);
   }

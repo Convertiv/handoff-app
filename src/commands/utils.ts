@@ -1,9 +1,12 @@
+import chalk from 'chalk';
 import { Argv } from 'yargs';
 import Handoff, { HandoffOptions } from '../';
 import { HandoffBuildError } from '../app-builder';
+import { loadProfileEnv, resolveProfileSelection } from '../config';
 import { ComponentBuildError } from '../transformers/preview/component/builder';
 import { REGISTRY_ENTITY_KINDS } from '../registry/content-kinds';
 import { Logger } from '../utils/logger';
+import { getPackageVersion } from '../utils/version';
 import { SharedArgs } from './types';
 
 /**
@@ -21,6 +24,17 @@ export type RegistryTargetKind = (typeof REGISTRY_TARGET_KINDS)[number];
  */
 export const COMPAT_TARGET_KINDS = [...REGISTRY_ENTITY_KINDS, 'all'] as const;
 export type CompatTargetKind = (typeof COMPAT_TARGET_KINDS)[number];
+
+/**
+ * The first line of `start`, `dev` and `build`. It prints before the config loads, so config warnings
+ * come after it, and applies the profile env file first, because that file can set the log level.
+ */
+export const logHeader = (args: SharedArgs, detail?: string): void => {
+  loadProfileEnv(resolveProfileSelection(args.profile)?.name);
+  Logger.init({ debug: args.debug });
+  Logger.log(`${chalk.bold('Handoff')} ${getPackageVersion()}${detail ? ` · ${detail}` : ''}`);
+  Logger.log('');
+};
 
 export const createHandoff = (args: SharedArgs, options: Pick<HandoffOptions, 'profileWithoutConfig'> = {}): Handoff =>
   new Handoff({

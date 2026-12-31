@@ -135,7 +135,7 @@ export const validateFigmaAuth = async (handoff: Handoff): Promise<void> => {
  * Extracts data from Figma, writes tokens, zips assets, and copies outputs.
  */
 export const figmaExtract = async (handoff: Handoff): Promise<HandoffTypes.IDocumentationObject> => {
-  Logger.success(`Starting Figma data extraction.`);
+  Logger.info('Fetching from Figma…');
 
   // The export directory can hold other files, so remove only what fetch writes.
   const outputPath = handoff.getOutputPath();

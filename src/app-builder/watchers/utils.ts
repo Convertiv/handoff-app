@@ -37,7 +37,7 @@ export const scheduleHandler = async (
         try {
           await pendingHandler();
         } catch (e) {
-          Logger.error(`Unhandled error in scheduled handler for source "${pendingSource}":`, e);
+          Logger.error(`Rebuild failed (${pendingSource})`, e);
         }
       }
     }

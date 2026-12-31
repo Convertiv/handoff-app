@@ -25,7 +25,7 @@ transformers/
 - React (CSF included) and Handlebars components build in the pool. Angular and Vue components build one at a time after it, because the workspace's compiler plugins are not known to be safe when builds overlap. `BUILDS_IN_PARALLEL` holds this choice for each renderer.
 - The pool is inside `processComponents()`. Do not run several `processComponents()` calls at the same time: each one rewrites `components.json` and the sources record.
 - `buildComponent()` returns its results. The code after the pool reads them in catalog order, so the summaries, the failure list and `shared.css` do not depend on which build ends first.
-- Each component prints one line when it is built. `Logger.grouped()` keeps its warnings, errors, and debug output next to that line.
+- A run prints one summary line. A failed step calls `recordBuildError()` (`utils/build-errors.ts`), and the run logs each distinct error once with the components it affects. A preview plugin throws, or records the error when its other previews can still build. `Logger.grouped()` keeps the warnings and debug output of one component together.
 - Spread `viteBaseConfig` into each Vite build. Its `logLevel` stops the progress that Vite writes straight to the terminal.
 - Run each Vite build through `withPreservedNodeEnv()` (`utils/node-env.ts`).
 

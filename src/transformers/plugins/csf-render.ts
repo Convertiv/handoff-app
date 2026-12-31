@@ -8,8 +8,10 @@ import ReactDOMServer from 'react-dom/server';
 import reactElementToJSXString from 'react-element-to-jsx-string';
 import { Plugin, normalizePath } from 'vite';
 import Handoff from '../..';
+import type { BuildInputs } from '../../cache/build-inputs';
 import { orderPreviews, readExportOrderFromSource } from '../../catalog';
 import { Logger } from '../../utils/logger';
+import { recordBuildError } from '../utils/build-errors';
 import { generateDocsArtifact, getPropertiesForComponentFromDocs } from '../docgen';
 import { SlotMetadata, SlotType } from '../preview/component';
 import {
@@ -367,7 +369,8 @@ function createHtmlDocument(
 export function csfRenderPlugin(
   componentData: TransformComponentTokensResult,
   _documentationComponents: CoreTypes.IDocumentationObject['components'],
-  handoff: Handoff
+  handoff: Handoff,
+  inputs: BuildInputs
 ): Plugin {
   return {
     name: PLUGIN_CONSTANTS.PLUGIN_NAME,
@@ -396,14 +399,7 @@ export function csfRenderPlugin(
       const templatePath = path.resolve(componentData.entries.template);
       const sourceCode = await fs.readFile(templatePath, 'utf8');
 
-      let moduleExports: Record<string, any>;
-      try {
-        const loaded = await buildAndEvaluateModule(templatePath, handoff);
-        moduleExports = loaded.exports as Record<string, any>;
-      } catch (error) {
-        Logger.error(`Failed to evaluate CSF template for ${componentId}`, error);
-        return;
-      }
+      const { exports: moduleExports }: { exports: Record<string, any> } = await buildAndEvaluateModule(templatePath, handoff);
 
       const meta = (moduleExports.default || {}) as CsfMeta;
       const stories = getCsfStoryEntries(moduleExports);
@@ -563,8 +559,8 @@ export function csfRenderPlugin(
         lastHtml = html;
       }
 
-      const clientBundle = await bundleClientSource(generateCsfClientSource(componentId, templatePath), handoff, componentId);
-      if (clientBundle) {
+      try {
+        const clientBundle = await bundleClientSource(generateCsfClientSource(componentId, templatePath), handoff);
         this.emitFile({ type: 'asset', fileName: clientArtifactFileName(componentId), source: clientBundle });
         this.emitFile({
           type: 'asset',
@@ -579,8 +575,9 @@ export function csfRenderPlugin(
           ),
         });
         componentData.customPreview = { renderUrl: renderShellArtifactPath(componentId) };
-      } else {
+      } catch (error) {
         delete componentData.customPreview;
+        recordBuildError(inputs, 'Custom preview', error);
       }
 
       componentData.format = 'react';
