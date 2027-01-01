@@ -7,7 +7,7 @@ function createModuleBuildConfig(entryPath: string, handoff: any): esbuild.Build
   const defaultBuildConfig: esbuild.BuildOptions = {
     ...DEFAULT_SSR_BUILD_CONFIG,
     entryPoints: [entryPath],
-    // The caller reports an error. esbuild would also write it straight to the terminal.
+    // The caller logs errors. Without this, esbuild prints them too.
     logLevel: 'silent',
   };
 

@@ -19,7 +19,7 @@ import { getGlobalEntryDirectories } from '../../cache/build-cache';
 import { readComponentSources } from '../../cache/component-sources';
 import Handoff from '../../index';
 import { isPublishableSourceFile, isRegistrySourceFile } from '../../store/source-files';
-import { Logger } from '../../utils/logger';
+import { formatCount } from '../../utils/duration';
 import { isPathInside, normalizePathForCompare } from '../../utils/path';
 import type { ComponentListObject, PatternListObject } from '../../transformers/preview/types';
 import type { TransferArtifact, TransferEntityKind, TransferFile, TransferPackage } from '../transfer';
@@ -107,16 +107,16 @@ const findSourceDir = async (handoff: Handoff, kind: RenderedEntityKind, id: str
 };
 
 /**
- * Warns about the files a component's build read that no publish uploads, because a checkout of the
- * component builds only where they exist. A file that another item publishes, such as the template of
- * a nested component, travels with that item. Files in the global entry directories belong to the
- * workspace, not to an item.
+ * Finds files that the builds of the given components read but no publish uploads. Maps each file to
+ * the components that use it. A checkout of those components builds only where the files exist.
+ *
+ * Files that another item publishes, such as the template of a nested component, are not included.
+ * Neither are files in the global entry directories, which belong to the workspace.
  */
-const warnUnpublishedSources = async (handoff: Handoff, id: string): Promise<void> => {
+export const findUnpublishedSources = async (handoff: Handoff, ids: string[]): Promise<Map<string, string[]>> => {
   const recorded = readComponentSources(handoff.workingPath);
   const components = await handoff.store.components.list();
-  const sourceDir = components.find((component) => component.id === id)?.path;
-  if (!sourceDir) return;
+  const withSourceDir = new Set(components.filter((component) => component.path).map((component) => component.id));
 
   const published = new Set<string>();
   for (const component of components) {
@@ -125,17 +125,16 @@ const warnUnpublishedSources = async (handoff: Handoff, id: string): Promise<voi
     }
   }
   const globalDirectories = getGlobalEntryDirectories(handoff);
-  const unpublished = (recorded[id] ?? []).filter(
-    (file) => !published.has(normalizePathForCompare(file)) && !globalDirectories.some((directory) => isPathInside(file, directory))
-  );
-
-  if (unpublished.length > 0) {
-    const relative = (file: string) => path.relative(handoff.workingPath, file).split(path.sep).join('/');
-    Logger.warn(
-      `Component "${id}" uses files that are not published: ${unpublished.map(relative).join(', ')}. ` +
-        `A checkout of "${id}" builds only where they exist. Only text source files inside a catalog item directory, such as "${relative(sourceDir)}", are published.`
-    );
+  const componentIdsByFile = new Map<string, string[]>();
+  for (const id of ids) {
+    if (!withSourceDir.has(id)) continue;
+    for (const file of recorded[id] ?? []) {
+      if (published.has(normalizePathForCompare(file)) || globalDirectories.some((directory) => isPathInside(file, directory))) continue;
+      const relative = path.relative(handoff.workingPath, file).split(path.sep).join('/');
+      componentIdsByFile.set(relative, [...(componentIdsByFile.get(relative) ?? []), id]);
+    }
   }
+  return componentIdsByFile;
 };
 
 /** Map an entity's related source files to transfer files, dropping workspace-only declarations. */
@@ -210,8 +209,6 @@ const buildComponentPackage = async (handoff: Handoff, id: string): Promise<Tran
       }
     }
   }
-
-  await warnUnpublishedSources(handoff, id);
 
   const artifacts = Array.from(byPath.values());
   return {
@@ -325,8 +322,8 @@ export const assertRequiredArtifactsPresent = (pkg: TransferPackage): void => {
     }
   }
   if (missing.length > 0) {
-    const detail = missing.map(({ artifact, reference }) => `  - ${reference} (required by ${artifact})`).join('\n');
-    throw new PublishPackageError(`Publish aborted: ${missing.length} required artifact(s) are missing from the build output:\n${detail}`);
+    const detail = missing.map(({ artifact, reference }) => `${reference}, used by ${artifact}`).join('\n');
+    throw new PublishPackageError(`The build output is missing ${formatCount(missing.length, 'required artifact')}:\n${detail}`);
   }
 };
 

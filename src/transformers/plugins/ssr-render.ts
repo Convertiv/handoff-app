@@ -34,8 +34,8 @@ function selectComponentExport(moduleExports: Record<string, any>, exportName?: 
 }
 
 /**
- * The properties of the component: from its schema file, else from a schema the component module
- * exports, else from the generated docs.
+ * Reads the properties from the schema file, then from a schema that the component module exports, then
+ * from the generated docs. The first one found is used.
  */
 async function loadComponentProperties(
   componentData: TransformComponentTokensResult,
@@ -130,7 +130,7 @@ export function ssrRenderPlugin(
       const componentPath = path.resolve(componentData.entries.template);
       const componentSourceCode = fs.readFileSync(componentPath, 'utf8');
 
-      // A component that does not load fails the build here, before its docs are generated.
+      // Before the docs, because docgen also fails on a syntax error and would hide the cause.
       const { exports: moduleExports } = await buildAndEvaluateModule(componentPath, handoff);
       const ReactComponent = selectComponentExport(moduleExports, componentData.componentExport);
       if (!ReactComponent) {

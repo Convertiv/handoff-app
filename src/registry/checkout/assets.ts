@@ -13,12 +13,14 @@ import * as p from '@clack/prompts';
 import fs from 'fs-extra';
 import path from 'path';
 import Handoff from '../../index';
+import { formatCount } from '../../utils/duration';
 import { Logger } from '../../utils/logger';
 import { resolveAssetPhysicalPath, type AssetPhysicalRoots } from '../assets/layout';
 import { ASSET_COLLECTIONS, isAssetCollection, type AssetCollection } from '../assets/sets';
 import type { AssetCollectionCheckoutPayload } from '../assets/transfer';
 import { createRegistryClient, RegistryClientError } from '../client';
-import { CheckoutError, reportPlannedWrites, resolveConnectionOrThrow } from './index';
+import { CheckoutError, resolveConnectionOrThrow } from './index';
+import { describePlannedWrites, logCheckedOutItems, logCheckoutHeading, logCheckoutSummary } from './report';
 
 /** Map a registry client error to an actionable checkout message. */
 const describeFetchFailure = (error: RegistryClientError, target: string, registryUrl: string): string => {
@@ -30,7 +32,7 @@ const describeFetchFailure = (error: RegistryClientError, target: string, regist
     case 'unauthorized':
       return `The registry rejected the access token (401). Run \`handoff-app login --url ${registryUrl}\` again, or replace the user-issued CI token.`;
     case 'forbidden':
-      return `The registry token does not have permission to checkout assets (403). Authorize a token with registry:read access.`;
+      return `The registry token does not have permission to check out assets (403). Authorize a token with registry:read access.`;
     default:
       return error.message;
   }
@@ -75,11 +77,12 @@ export const checkoutAssets = async (handoff: Handoff, selection?: string[]): Pr
     const summaries = await client.listAssetCollections();
     collections = summaries.map((summary) => summary.collection).filter(isAssetCollection);
     if (collections.length === 0) {
-      Logger.info('No asset collections are published to the registry; nothing to checkout.');
+      Logger.log('No assets to check out');
       return;
     }
   }
 
+  logCheckoutHeading(handoff, 'asset collection', connection.url);
   const payloads: AssetCollectionCheckoutPayload[] = [];
   for (const col of collections) {
     try {
@@ -121,17 +124,20 @@ export const checkoutAssets = async (handoff: Handoff, selection?: string[]): Pr
   }
 
   if (handoff.dryRun) {
-    reportPlannedWrites(handoff, 'asset collections', plannedPaths, plannedPaths.filter((target) => fs.existsSync(target)));
+    const conflicts = plannedPaths.filter((target) => fs.existsSync(target));
+    describePlannedWrites(handoff, plannedPaths, conflicts).forEach((line) => Logger.log(`  ${line}`));
+    logCheckoutSummary(handoff, collections.length, 'asset collection');
     return;
   }
 
   const existingChanges = writes.filter((write) => fs.existsSync(write.absolutePath) && wouldChange(write.absolutePath, write.bytes));
   if (existingChanges.length > 0 && !handoff.force) {
     const proceed = await p.confirm({
-      message: `Checkout will overwrite ${existingChanges.length} changed local asset file(s). Continue?`,
+      message: `Overwrite ${formatCount(existingChanges.length, 'local asset file')}?`,
+      initialValue: false,
     });
     if (p.isCancel(proceed) || proceed !== true) {
-      Logger.info('Asset checkout cancelled; no files were written.');
+      logCheckoutSummary(handoff, 0, 'asset collection', collections.length);
       return;
     }
   }
@@ -141,5 +147,6 @@ export const checkoutAssets = async (handoff: Handoff, selection?: string[]): Pr
     await fs.writeFile(write.absolutePath, write.bytes);
   }
 
-  Logger.success(`Checked out ${collections.length} asset collection(s) (${writes.length} file(s) restored).`);
+  logCheckedOutItems(payloads.map((payload) => ({ id: payload.collection, fileCount: payload.assets.length })));
+  logCheckoutSummary(handoff, collections.length, 'asset collection');
 };

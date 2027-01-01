@@ -107,7 +107,7 @@ export const buildComponentJs = async (
         inputs
       );
     } catch (e) {
-      recordBuildError(inputs, 'Script build failed', e);
+      recordBuildError(inputs, 'Script build', e);
       return data;
     }
 
@@ -119,7 +119,7 @@ export const buildComponentJs = async (
       delete data['jsCompiled'];
     }
   } catch (e) {
-    recordBuildError(inputs, 'Script build failed', e);
+    recordBuildError(inputs, 'Script build', e);
   }
 
   return data;

@@ -6,7 +6,7 @@ Shared utility functions used across the codebase.
 
 | File | Purpose |
 |------|---------|
-| `logger.ts` | `Logger` class — console output. `success`, `warn`, and `error` add their own symbol, so messages do not include one. Lines show the time only in watch mode (`showTime()`), and the full timestamp and source in debug output. `progress()` shows a spinner in a terminal and one line elsewhere. `grouped()` prints the lines of one parallel task as a block |
+| `logger.ts` | `Logger` class — console output. `success`, `warn`, and `error` add their own symbol, so messages do not include one. Lines show the time in watch mode (`showTime()`), and the full time and scope in debug output. `progress()` shows a spinner, or prints one line when the output is not a terminal. `grouped()` prints the lines of one parallel task together |
 | `duration.ts` | `formatCount()`, `formatNames()`, `formatDurationMs()` — text for CLI messages |
 | `version.ts` | `getPackageVersion()` — the installed `handoff-app` version |
 | `pool.ts` | `runPool()` — runs a task for every item with a concurrency limit |

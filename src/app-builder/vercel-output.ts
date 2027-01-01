@@ -223,7 +223,7 @@ const copyPrerenderedStaticPages = async (appPath: string, staticOutDir: string)
     }
   }
 
-  Logger.debug(`Copied ${copied} prerendered static page data file(s) into the Edge CDN layer.`);
+  Logger.debug(`Copied the data of ${copied} prerendered pages to static/`);
 };
 
 /**

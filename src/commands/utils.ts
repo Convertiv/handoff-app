@@ -4,6 +4,7 @@ import Handoff, { HandoffOptions } from '../';
 import { HandoffBuildError } from '../app-builder';
 import { loadProfileEnv, resolveProfileSelection } from '../config';
 import { ComponentBuildError } from '../transformers/preview/component/builder';
+import { PatternBuildError } from '../transformers/preview/pattern/builder';
 import { REGISTRY_ENTITY_KINDS } from '../registry/content-kinds';
 import { Logger } from '../utils/logger';
 import { getPackageVersion } from '../utils/version';
@@ -26,8 +27,8 @@ export const COMPAT_TARGET_KINDS = [...REGISTRY_ENTITY_KINDS, 'all'] as const;
 export type CompatTargetKind = (typeof COMPAT_TARGET_KINDS)[number];
 
 /**
- * The first line of `start`, `dev` and `build`. It prints before the config loads, so config warnings
- * come after it, and applies the profile env file first, because that file can set the log level.
+ * Prints the first line of `start`, `dev` and `build`. Call it before the config loads, so that config
+ * warnings come after it. The profile env file is loaded first because it can set the log level.
  */
 export const logHeader = (args: SharedArgs, detail?: string): void => {
   loadProfileEnv(resolveProfileSelection(args.profile)?.name);
@@ -57,7 +58,8 @@ export const runBuildCommand = async (run: () => Promise<unknown>): Promise<void
   try {
     await run();
   } catch (error) {
-    if (error instanceof HandoffBuildError || error instanceof ComponentBuildError) {
+    Logger.endProgress();
+    if (error instanceof HandoffBuildError || error instanceof ComponentBuildError || error instanceof PatternBuildError) {
       Logger.error(error.message);
       process.exitCode = 1;
       return;
@@ -77,6 +79,7 @@ export const runRegistryCommand = async (args: SharedArgs, run: (handoff: Handof
   try {
     await run(handoff);
   } catch (error) {
+    Logger.endProgress();
     Logger.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'async_hooks';
+import { format as formatArgs } from 'util';
 
 import chalk from 'chalk';
 
@@ -35,7 +36,7 @@ export class Logger {
 
   private static showsTime = false;
 
-  private static activeSpinner: NodeJS.Timeout | null = null;
+  private static activeSpinner: { text: () => string; timer: NodeJS.Timeout } | null = null;
 
   static init(options?: { debug?: boolean }) {
     this.applyEnvConfig();
@@ -91,7 +92,7 @@ export class Logger {
     } finally {
       // A line that arrives after the block is printed goes straight to the console.
       buffer.isOpen = false;
-      for (const { method, args } of buffer.lines) console[method](...args);
+      for (const { method, args } of buffer.lines) this.print(method, args);
     }
   }
 
@@ -101,9 +102,20 @@ export class Logger {
       buffer.lines.push({ method, args });
       return;
     }
-    // The spinner redraws itself below the new line on its next frame.
-    if (this.activeSpinner) process.stdout.write(CLEAR_LINE);
-    console[method](...args);
+    this.print(method, args);
+  }
+
+  private static print(method: ConsoleMethod, args: unknown[]) {
+    if (!this.activeSpinner) {
+      console[method](...args);
+    } else if (method === 'log') {
+      // One write replaces the spinner with the line and draws it again below. With separate writes it flickers.
+      process.stdout.write(`${CLEAR_LINE}${formatArgs(...args)}\n${this.activeSpinner.text()}`);
+    } else {
+      process.stdout.write(CLEAR_LINE);
+      console[method](...args);
+      process.stdout.write(this.activeSpinner.text());
+    }
   }
 
   private static scopeEnabled(scope: LogScope): boolean {
@@ -119,7 +131,6 @@ export class Logger {
     return severity >= this.severityThreshold;
   }
 
-  /** Short label in debug output, so you can scan for handoff vs vite vs next. */
   private static scopeTag(scope: LogScope): string {
     const tags: Record<LogScope, string> = {
       handoff: chalk.blue.bold('[handoff]'),
@@ -129,29 +140,31 @@ export class Logger {
     return tags[scope];
   }
 
-  /** Debug output names the time and the source of every line. Other output shows the time only in watch mode. */
+  /** Debug output shows the full time and the scope. Other output shows the time only in watch mode. */
   private static prefix(scope: LogScope): string {
     const now = new Date();
     if (this.isDebug()) return `${chalk.gray(`[${now.toISOString()}]`)} ${this.scopeTag(scope)} `;
     return this.showsTime ? `${chalk.gray(now.toTimeString().slice(0, 8))} ` : '';
   }
 
-  /** The lines after the first are indented, so a multi-line message reads as one entry. */
+  /** Indents the lines after the first to align with the message. */
   private static format(scope: LogScope, body: string, symbol = ''): string {
     if (!body && !this.isDebug()) return '';
-    if (!symbol) return `${this.prefix(scope)}${body}`;
-    const indent = ' '.repeat(this.showsTime && !this.isDebug() ? 'HH:MM:SS ✓ '.length : 2);
+    const showsOnlyTime = this.showsTime && !this.isDebug();
+    // In watch mode, text without a symbol lines up with text that has one.
+    if (!symbol) return `${this.prefix(scope)}${showsOnlyTime ? '  ' : ''}${body}`;
+    const indent = ' '.repeat(showsOnlyTime ? 'HH:MM:SS ✓ '.length : 2);
     return `${this.prefix(scope)}${symbol} ${body.replace(/\n(?=.)/g, `\n${indent}`)}`;
   }
 
-  /** Show the time on every line from now on. Watch mode calls this when startup ends. */
+  /** Shows the time on every line from now on. Watch mode calls this after startup. */
   static showTime() {
     this.showsTime = true;
   }
 
   /**
-   * Shows that a step of several seconds is running, and returns the function that ends it. A terminal
-   * gets a spinner that leaves no trace. Other output, such as a CI log, gets one line.
+   * Shows a spinner for a slow step. Call the returned function to remove it. When the output is not a
+   * terminal, such as in CI, it prints one line instead.
    */
   static progress(message: string): () => void {
     if (!this.scopeEnabled('handoff') || !this.shouldEmit(1)) return () => {};
@@ -160,17 +173,37 @@ export class Logger {
       return () => {};
     }
     let frame = 0;
-    const draw = () => process.stdout.write(`${CLEAR_LINE}${chalk.cyan(SPINNER_FRAMES[frame++ % SPINNER_FRAMES.length])} ${message}…`);
-    draw();
-    const spinner = setInterval(draw, 80);
-    spinner.unref();
+    const text = () => `${chalk.cyan(SPINNER_FRAMES[frame % SPINNER_FRAMES.length])} ${message}…`;
+    process.stdout.write(text());
+    const timer = setInterval(() => {
+      frame++;
+      process.stdout.write(`\r${text()}`);
+    }, 80);
+    timer.unref();
+    const spinner = { text, timer };
     this.activeSpinner = spinner;
     return () => {
-      if (this.activeSpinner !== spinner) return;
-      clearInterval(spinner);
-      this.activeSpinner = null;
-      process.stdout.write(CLEAR_LINE);
+      if (this.activeSpinner === spinner) this.endProgress();
     };
+  }
+
+  /** Removes any spinner. For error handlers that cannot reach the function that `progress()` returned. */
+  static endProgress() {
+    if (!this.activeSpinner) return;
+    clearInterval(this.activeSpinner.timer);
+    this.activeSpinner = null;
+    process.stdout.write(CLEAR_LINE);
+  }
+
+  /** Prints one line of a tree below its heading. */
+  static listItem(
+    message: string,
+    { status, isLast, details = [] }: { status: 'success' | 'warning' | 'error'; isLast: boolean; details?: string[] }
+  ) {
+    if (!this.scopeEnabled('handoff') || !this.shouldEmit(1)) return;
+    const symbols = { success: chalk.green('✓'), warning: chalk.yellow('⚠'), error: chalk.red('✗') };
+    this.write('log', `${this.prefix('handoff')}${chalk.gray(isLast ? '└─' : '├─')} ${symbols[status]} ${message}`);
+    details.forEach((detail) => this.write('log', `${this.prefix('handoff')}${chalk.gray(isLast ? ' ' : '│')}    ${detail}`));
   }
 
   static log(message: string, scope: LogScope = 'handoff') {
@@ -189,11 +222,11 @@ export class Logger {
 
   static warn(message: string, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(2)) return;
-    // Vite often passes strings that already contain ANSI, so its colors stay as they are.
+    // Vite messages have their own colors.
     this.write('warn', this.format(scope, scope === 'vite' ? message : chalk.yellow(message), chalk.yellow('⚠')));
   }
 
-  /** Prints the message and the cause. The stack trace of the cause goes to debug output. */
+  /** Prints the message of `error` after `message`. Its stack trace is printed only in debug output. */
   static error(message: string, error?: any, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(3)) return;
     const cause = error ? (error instanceof Error ? error.message : String(error)) : '';

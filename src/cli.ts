@@ -71,7 +71,8 @@ const run = async () => {
 };
 
 run().catch((error: unknown) => {
-  // An esbuild failure is a syntax error in a config file, so its location is what the user needs.
+  Logger.endProgress();
+  // esbuild compiles the config files, so this is a syntax error in one of them.
   if (Array.isArray((error as { errors?: unknown } | undefined)?.errors)) {
     logBuildError('Config did not load', error, process.cwd());
     process.exit(1);

@@ -4,9 +4,10 @@ import path from 'path';
 import Handoff from '..';
 import { getComponentSourcesPath, getGlobalEntryDirectories } from '../cache';
 import { buildPatterns } from '../pipeline/patterns';
-import processComponents, { ComponentSegment } from '../transformers/preview/component/builder';
+import processComponents, { ComponentSegment, formatBuiltComponent } from '../transformers/preview/component/builder';
 import { buildMainCss } from '../transformers/preview/component/css';
 import { buildMainJS } from '../transformers/preview/component/javascript';
+import type { ComponentListObject } from '../transformers/preview/types';
 import { type ComponentBuildFailure, logComponentFailures } from '../transformers/utils/build-errors';
 import { formatCount, formatDurationMs, formatNames } from '../utils/duration';
 import { Logger } from '../utils/logger';
@@ -30,7 +31,7 @@ export type { WatcherState } from './watchers/utils';
  * Watches the working public directory for changes and updates the app.
  */
 export const watchPublicDirectory = (handoff: Handoff, wss: (msg: string) => void, state: WatcherState, chokidarConfig: chokidar.WatchOptions) => {
-  // Component builds write here, and they log their own result.
+  // Component builds write here. They already log their result.
   const generatedDirectory = path.resolve(handoff.workingPath, 'public', 'api');
   let hasUserChange = false;
   if (fs.existsSync(path.resolve(handoff.workingPath, 'public'))) {
@@ -91,7 +92,7 @@ export const watchPages = (handoff: Handoff, chokidarConfig: chokidar.WatchOptio
   if (fs.existsSync(path.resolve(handoff.workingPath, 'pages'))) {
     chokidar.watch(path.resolve(handoff.workingPath, 'pages'), chokidarConfig).on('all', (event, file) => {
       const verb = PAGE_EVENT_VERBS[event];
-      if (verb) Logger.info(`${path.relative(handoff.workingPath, file)} ${verb}, reload the browser`);
+      if (verb) Logger.info(`${path.relative(handoff.workingPath, file)} ${verb}. Reload the browser.`);
     });
   }
 };
@@ -160,16 +161,23 @@ export const watchGlobalEntries = (handoff: Handoff, state: WatcherState, chokid
   });
 };
 
-/** Names the components whose own files changed, and counts the others that import those files. */
-const describeRebuiltComponents = (handoff: Handoff, changedFiles: string[], builtIds: string[]): string => {
+/** e.g. "badge (5 previews) and 6 others". The others use the changed components. */
+const describeRebuiltComponents = (
+  handoff: Handoff,
+  changedFiles: string[],
+  builtIds: string[],
+  summaries: Map<string, ComponentListObject>
+): string => {
   const isChanged = (componentId: string): boolean => {
     const directory = handoff.runtimeConfig?.entities.components[componentId]?.path;
     return !!directory && changedFiles.some((file) => isPathInside(file, directory));
   };
   const changedIds = builtIds.filter(isChanged);
-  const dependentCount = builtIds.length - changedIds.length;
+  const otherCount = builtIds.length - changedIds.length;
   if (changedIds.length === 0) return formatNames(builtIds);
-  return dependentCount > 0 ? `${formatNames(changedIds)} and ${formatCount(dependentCount, 'dependent')}` : formatNames(changedIds);
+  const summary = changedIds.length === 1 ? summaries.get(changedIds[0]) : undefined;
+  const changed = summary ? formatBuiltComponent(summary) : formatNames(changedIds);
+  return otherCount > 0 ? `${changed} and ${formatCount(otherCount, 'other')}` : changed;
 };
 
 const changedComponentFiles = new WeakMap<WatcherState, Set<string>>();
@@ -241,12 +249,14 @@ export const watchRuntimeComponents = (
       }
 
       const failures: ComponentBuildFailure[] = [];
+      const summaries = new Map<string, ComponentListObject>();
       // One component that fails to build must not keep the others stale.
       const build = async (componentId: string, segment?: ComponentSegment) => {
         try {
-          await processComponents(handoff, componentId, segment, { failures });
+          const [summary] = await processComponents(handoff, componentId, segment, { failures });
+          if (summary) summaries.set(componentId, summary);
         } catch (e) {
-          failures.push({ componentId, step: 'Build failed', error: e });
+          failures.push({ componentId, step: 'Build', error: e });
         }
       };
       const startedAtMs = Date.now();
@@ -264,7 +274,7 @@ export const watchRuntimeComponents = (
       const failedIds = new Set(failures.map(({ componentId }) => componentId));
       const builtIds = rebuiltIds.filter((componentId) => !failedIds.has(componentId));
       if (builtIds.length > 0) {
-        const subject = describeRebuiltComponents(handoff, files, builtIds);
+        const subject = describeRebuiltComponents(handoff, files, builtIds, summaries);
         Logger.success(`Built ${subject} in ${formatDurationMs(Date.now() - startedAtMs)}`);
       }
       const previewsUnchanged =
@@ -381,7 +391,7 @@ export const watchRuntimeConfiguration = (handoff: Handoff, state: WatcherState)
               } else if (entryAfter?.kind === 'unknown') {
                 // The file did not parse. It stays watched, so the next valid save rebuilds it.
                 // Guessing a lane here would rebuild the wrong entity.
-                Logger.debug(`Declaration is not valid yet; skipping rebuild: ${changedFile}`);
+                Logger.debug(`Not rebuilt, the declaration did not load: ${changedFile}`);
               } else if (handle) {
                 await handle.apply(handoff, entryAfter?.entityId);
               } else if (entryAfter?.kind === 'pattern') {

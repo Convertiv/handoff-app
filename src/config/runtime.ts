@@ -193,7 +193,7 @@ const resolveCsfComponentSource = (component: ComponentListObject): void => {
 
 type SkippedDeclaration = { entityId: string; declarationPath: string; error: unknown };
 
-/** Logs each distinct error once with the declarations it affects, because one broken import can fail many. */
+/** Logs an error once when it stops several declarations from loading, such as an error in a shared import. */
 const logSkippedDeclarations = (skipped: SkippedDeclaration[], workingPath: string): void => {
   const groups = new Map<string, SkippedDeclaration[]>();
   for (const declaration of skipped) {

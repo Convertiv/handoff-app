@@ -174,7 +174,7 @@ function generateHandlebarsClientSource(
  * @param componentData - Component transformation data
  * @param documentationComponents - Documentation components
  * @param handoff - Handoff instance
- * @param inputs - Records a preview that fails, so the other previews still build
+ * @param inputs - Records the errors of failed previews, so that the other previews still build
  * @returns Vite plugin for Handlebars previews
  */
 export function handlebarsPreviewsPlugin(

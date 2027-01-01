@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import fs from 'fs-extra';
 import path from 'path';
 import { buildPatternDetailUrl } from '../../../artifacts/url';
@@ -17,7 +18,21 @@ import { composePatternHtml } from './html';
 export type ProcessPatternsOptions = {
   /** When set, only these pattern ids are recomposed; others keep existing artifacts. */
   onlyPatternIds?: Set<string>;
+  /** Prints one line per pattern. Watch mode leaves it off for rebuilds. */
+  listBuilt?: boolean;
+  /**
+   * Throw a {@link PatternBuildError} after the run when a pattern was not built. The run still builds
+   * every other pattern first. `start` leaves it off and keeps running.
+   */
+  failOnError?: boolean;
 };
+
+export class PatternBuildError extends Error {
+  constructor(readonly patternIds: string[]) {
+    super(`${formatCount(patternIds.length, 'pattern')} failed to build: ${patternIds.join(', ')}`);
+    this.name = 'PatternBuildError';
+  }
+}
 
 /**
  * Returns pattern ids whose declarations reference any of the given component ids.
@@ -40,13 +55,21 @@ export const getPatternIdsReferencingComponents = (handoff: Handoff, componentId
   return result;
 };
 
-/** Collapses repeats into one item with a count, so one cause reads as one problem. */
+type PatternBuildResult = {
+  /** Null when none of the components could be added. */
+  data: PatternListObject | null;
+  addedCount: number;
+  warnings: string[];
+  error?: string;
+};
+
+/** One reason per line. A repeated reason is listed once with a count. */
 const summarizeReasons = (reasons: string[]): string => {
   const counts = new Map<string, number>();
   for (const reason of reasons) {
     counts.set(reason, (counts.get(reason) ?? 0) + 1);
   }
-  return Array.from(counts, ([reason, count]) => (count > 1 ? `${reason} (x${count})` : reason)).join('; ');
+  return Array.from(counts, ([reason, count]) => (count > 1 ? `${reason} (x${count})` : reason)).join('\n');
 };
 
 async function buildPattern(
@@ -56,7 +79,7 @@ async function buildPattern(
   componentOutputDir: string,
   basePath: string,
   sharedArtifacts: SharedArtifactPresence
-): Promise<PatternListObject | null> {
+): Promise<PatternBuildResult> {
   const fragments: { componentId: string; html: string }[] = [];
   // Composition is what drops a ref, so it is also what reports why. Discovery recorded its reason
   // without logging it, and that reason is more precise than the one this loop can build.
@@ -92,14 +115,18 @@ async function buildPattern(
     fragments.push({ componentId: ref.id, html });
   }
 
+  const total = formatCount(pattern.components.length, 'component');
+  const warnings: string[] = [];
+  if (fragments.length === 0) {
+    const error = `Pattern "${patternId}" was not built\n${summarizeReasons(skipped) || 'It has no components'}`;
+    return { data: null, addedCount: 0, warnings, error };
+  }
   if (skipped.length > 0) {
-    Logger.warn(
-      `Pattern "${patternId}" skipped ${skipped.length} of ${pattern.components.length} fragment(s): ${summarizeReasons(skipped)}.`
-    );
+    warnings.push(`Pattern "${patternId}" is missing ${skipped.length} of ${total}\n${summarizeReasons(skipped)}`);
   }
   if (composedWithFallback.length > 0) {
-    Logger.warn(
-      `Pattern "${patternId}" composed ${composedWithFallback.length} fragment(s) from a fallback: ${summarizeReasons(composedWithFallback)}.`
+    warnings.push(
+      `Pattern "${patternId}" uses a fallback for ${composedWithFallback.length} of ${total}\n${summarizeReasons(composedWithFallback)}`
     );
   }
 
@@ -110,11 +137,6 @@ async function buildPattern(
     if (!componentArtifacts.has(fragment.componentId)) {
       componentArtifacts.set(fragment.componentId, resolveComponentArtifactPresence(handoff, fragment.componentId));
     }
-  }
-
-  if (fragments.length === 0) {
-    Logger.warn(`Pattern "${patternId}" produced no fragments. Skipping.`);
-    return null;
   }
 
   const composedHtml = composePatternHtml(patternId, pattern.title, fragments, basePath, sharedArtifacts, componentArtifacts);
@@ -131,7 +153,7 @@ async function buildPattern(
   await writePatternApi(patternId, patternData, handoff);
 
   Logger.debug(`Built pattern: ${patternId} (${fragments.length} component(s))`);
-  return patternData;
+  return { data: patternData, addedCount: fragments.length, warnings };
 }
 
 /**
@@ -163,21 +185,48 @@ export async function processPatterns(handoff: Handoff, options?: ProcessPattern
   // `component/main.js` only when present (deduplicated to a single global script per page).
   const sharedArtifacts = resolveSharedArtifactPresence(handoff);
   const startedAtMs = Date.now();
+  // Logged after the list, so that they do not split the list.
+  const warnings: string[] = [];
+  const errors = new Map<string, string>();
+  const build = async (patternId: string): Promise<PatternBuildResult> => {
+    const result = await buildPattern(handoff, patternId, runtimePatterns[patternId], componentOutputDir, basePath, sharedArtifacts);
+    warnings.push(...result.warnings);
+    if (result.error) errors.set(patternId, result.error);
+    return result;
+  };
+  const logProblems = () => {
+    warnings.forEach((warning) => Logger.warn(warning));
+    errors.forEach((error) => Logger.error(error));
+  };
+  const assertPatternsBuilt = () => {
+    // A partial run also retries other patterns that have no output yet. Their errors do not fail the run.
+    const failedIds = [...errors.keys()].filter((patternId) => !onlyPatternIds || onlyPatternIds.has(patternId));
+    if (options?.failOnError && failedIds.length > 0) throw new PatternBuildError(failedIds);
+  };
 
   if (!isPartial) {
     const result: PatternListObject[] = [];
+    const idWidth = Math.max(...patternIds.map((patternId) => patternId.length));
+    if (options?.listBuilt) Logger.log(`Building ${formatCount(patternIds.length, 'pattern')}…`);
 
-    for (const patternId of patternIds) {
+    for (const [index, patternId] of patternIds.entries()) {
       const pattern = runtimePatterns[patternId];
-      const built = await buildPattern(handoff, patternId, pattern, componentOutputDir, basePath, sharedArtifacts);
-      if (built) {
-        result.push(built);
-      }
+      const { data, addedCount, warnings: patternWarnings } = await build(patternId);
+      if (data) result.push(data);
+      if (!options?.listBuilt) continue;
+      const total = formatCount(pattern.components.length, 'component');
+      const details = chalk.gray(addedCount < pattern.components.length ? `${addedCount} of ${total}` : total);
+      Logger.listItem(data ? `${patternId.padEnd(idWidth)}  ${details}` : patternId, {
+        status: !data ? 'error' : patternWarnings.length > 0 ? 'warning' : 'success',
+        isLast: index === patternIds.length - 1,
+      });
     }
+    logProblems();
 
     await syncPatternArtifacts(handoff, result.map((p) => p.id));
     await writePatternSummaryApi(handoff, result);
-    Logger.success(`Built ${formatCount(result.length, 'pattern')} in ${formatDurationMs(Date.now() - startedAtMs)}`);
+    if (result.length > 0) Logger.success(`Built ${formatCount(result.length, 'pattern')} in ${formatDurationMs(Date.now() - startedAtMs)}`);
+    assertPatternsBuilt();
     return result;
   }
 
@@ -189,28 +238,28 @@ export async function processPatterns(handoff: Handoff, options?: ProcessPattern
   const existingList = await readPatternSummaryApi(handoff);
   if (!existingList) {
     Logger.warn('Partial pattern rebuild requested but patterns.json is missing; rebuilding all patterns.');
-    return processPatterns(handoff);
+    return processPatterns(handoff, { failOnError: options?.failOnError });
   }
 
   const existingById = new Map(existingList.map((p) => [p.id, p]));
 
   for (const patternId of patternIds) {
     if (onlyPatternIds.has(patternId)) {
-      const pattern = runtimePatterns[patternId];
-      const built = await buildPattern(handoff, patternId, pattern, componentOutputDir, basePath, sharedArtifacts);
+      const { data: built } = await build(patternId);
       if (built) {
         existingById.set(patternId, built);
       } else {
         existingById.delete(patternId);
       }
     } else if (!existingById.has(patternId)) {
-      const pattern = runtimePatterns[patternId];
-      const built = await buildPattern(handoff, patternId, pattern, componentOutputDir, basePath, sharedArtifacts);
+      const { data: built } = await build(patternId);
       if (built) {
         existingById.set(patternId, built);
       }
     }
   }
+
+  logProblems();
 
   const merged: PatternListObject[] = [];
   for (const patternId of patternIds) {
@@ -223,6 +272,7 @@ export async function processPatterns(handoff: Handoff, options?: ProcessPattern
   await syncPatternArtifacts(handoff, merged.map((p) => p.id));
   await writePatternSummaryApi(handoff, merged);
   Logger.success(`Built ${onlyPatternIds.size} of ${formatCount(patternIds.length, 'pattern')} in ${formatDurationMs(Date.now() - startedAtMs)}`);
+  assertPatternsBuilt();
 
   return merged;
 }

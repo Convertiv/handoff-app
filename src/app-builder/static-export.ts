@@ -169,7 +169,7 @@ export const validateReferencedArtifacts = (handoff: Handoff): void => {
 export const materializeDocsReadModel = async (handoff: Handoff, outDir: string): Promise<void> => {
   const artifactRoot = getStaticArtifactRoot(handoff);
   if (!fs.existsSync(artifactRoot)) {
-    Logger.warn('No component output found. The site has no component docs.');
+    Logger.warn('No built components found. The site will have no component docs.');
     return;
   }
 
@@ -210,7 +210,7 @@ export const materializeDocsReadModel = async (handoff: Handoff, outDir: string)
   await materializeAssetDownloads(handoff, docsRoot);
 
   Logger.debug(
-    `Materialized docs read model (${components.length} component(s), ${patterns.length} pattern(s)) for static export.`
+    `Wrote docs data for ${components.length} components and ${patterns.length} patterns`
   );
 }
 
@@ -235,6 +235,6 @@ const materializeAssetDownloads = async (handoff: Handoff, docsRoot: string): Pr
     }
   }
   if (copied > 0) {
-    Logger.debug(`Materialized ${copied} asset download bundle(s) for static export.`);
+    Logger.debug(`Copied ${copied} asset zip files`);
   }
 };

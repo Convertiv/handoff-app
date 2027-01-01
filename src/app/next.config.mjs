@@ -122,6 +122,8 @@ const nextConfig = {
     // Whether this build serves `/api/mcp/`. Both the route and the header UI read this, so a
     // disabled build hides the affordance instead of showing it fail against a 404.
     HANDOFF_MCP_ENABLED: '%HANDOFF_MCP_ENABLED%',
+    // Baked, because a deployed registry does not ship the `package.json` of `handoff-app`.
+    HANDOFF_APP_VERSION: '%HANDOFF_APP_VERSION%',
     // Anonymous access settings as JSON: whether `/api/mcp/` answers callers without a credential, and
     // its limits. The header reads it to offer a config without a token. The pause switch
     // (HANDOFF_ANONYMOUS_DISABLED) is read at request time and must never be listed here.

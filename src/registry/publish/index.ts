@@ -14,22 +14,26 @@ import Handoff from '../../index';
 import { buildMainCss } from '../../transformers/preview/component/css';
 import { buildMainJS } from '../../transformers/preview/component/javascript';
 import processComponents, { ComponentBuildError } from '../../transformers/preview/component/builder';
-import { processPatterns } from '../../transformers/preview/pattern/builder';
+import { PatternBuildError, processPatterns } from '../../transformers/preview/pattern/builder';
+import { formatCount, formatNames } from '../../utils/duration';
 import { Logger } from '../../utils/logger';
 import { createRegistryClient, RegistryClientError, type RegistryClient } from '../client';
 import { loginCommandHint, resolveAuthenticatedRegistryConnection, unusedLoginNote } from '../connection';
 import type { EntitySummary, RegistryCapabilities, TransferEntityKind, TransferPackage } from '../transfer';
+import { describeFailedItems } from '../failures';
 import { quoteIds, selectIds, splitCatalogIds } from '../selection';
 import { describePublishError, describeUploadFailure } from './errors';
 import {
   assertRequiredArtifactsPresent,
   buildPublishPackage,
+  findUnpublishedSources,
   fitsUploadLimit,
   MAX_PUBLISH_BODY_BYTES,
   PublishPackageError,
   splitPackageForUpload,
   type ArtifactBlob,
 } from './package';
+import { describeContents, PublishReport } from './report';
 
 /** A connected-workspace configuration or precondition failure surfaced to the CLI. */
 export class PublishError extends Error {
@@ -126,9 +130,6 @@ export const resolveTransport = async (handoff: Handoff): Promise<PublishTranspo
   };
 };
 
-/** Prefix for a per-item progress line: `Published:` normally, `Would publish:` on a dry run. */
-export const publishedLabel = (handoff: Handoff): string => (handoff.dryRun ? 'Would publish' : 'Published');
-
 /** The largest artifact the registry accepts as a blob, or `undefined` when it accepts none. */
 const readMaxArtifactBytes = async (transport: PublishTransport): Promise<number | undefined> => {
   // A dry run has no registry to ask, so it assumes a registry that accepts blobs up to the request limit.
@@ -157,12 +158,13 @@ const readMissingBlobs = (error: unknown): string[] => {
  * artifacts, so a concurrent publish of the same content can remove a blob this one uploaded. The
  * registry then names the missing blobs, and this uploads them again and sends once more.
  *
- * On a dry run nothing is sent. Returns the number of artifacts sent, or that would be sent, as blobs.
+ * On a dry run nothing is sent.
  */
-const sendPackage = async (transport: PublishTransport, kind: TransferEntityKind, id: string, pkg: TransferPackage): Promise<number> => {
+const sendPackage = async (transport: PublishTransport, kind: TransferEntityKind, id: string, pkg: TransferPackage): Promise<void> => {
   const { client } = transport;
   const split = fitsUploadLimit(pkg) ? { pkg, blobs: [] } : splitPackageForUpload(kind, id, pkg, await readMaxArtifactBytes(transport));
-  if (!client) return split.blobs.length;
+  if (split.blobs.length > 0) Logger.debug(`${id}: ${formatCount(split.blobs.length, 'large artifact')} uploaded separately`);
+  if (!client) return;
 
   await uploadArtifactBlobs(client, split.blobs);
   try {
@@ -174,11 +176,7 @@ const sendPackage = async (transport: PublishTransport, kind: TransferEntityKind
     await uploadArtifactBlobs(client, retry);
     await client.publish(kind, id, split.pkg);
   }
-  return split.blobs.length;
 };
-
-/** The `, n as blob(s)` part of a progress line, empty when every artifact goes inline. */
-const blobNote = (blobs: number): string => (blobs > 0 ? `, ${blobs} as blob(s)` : '');
 
 /** Run the smallest build that guarantees the selected entity's artifacts are current. */
 const runTargetedBuild = async (handoff: Handoff, kind: TransferEntityKind, id: string): Promise<void> => {
@@ -216,7 +214,29 @@ const runTargetedBuild = async (handoff: Handoff, kind: TransferEntityKind, id: 
       await processComponents(handoff, componentId, undefined, { failOnError: true });
     }
   }
-  await processPatterns(handoff, { onlyPatternIds: new Set([id]) });
+  await processPatterns(handoff, { onlyPatternIds: new Set([id]), failOnError: true });
+};
+
+const MAX_LISTED_FILES = 5;
+
+/**
+ * Describe the files that the given components use but no publish uploads. Components often share such
+ * a file, so each file is listed once.
+ */
+const collectUnpublishedSources = async (handoff: Handoff, kind: TransferEntityKind, ids: string[]): Promise<string | undefined> => {
+  if (kind !== 'component') return undefined;
+  const componentIdsByFile = await findUnpublishedSources(handoff, ids);
+  if (componentIdsByFile.size === 0) return undefined;
+
+  const isSingle = componentIdsByFile.size === 1;
+  const shown = Array.from(componentIdsByFile).slice(0, MAX_LISTED_FILES);
+  const hiddenCount = componentIdsByFile.size - shown.length;
+  return [
+    `${formatCount(componentIdsByFile.size, 'file')} used by components ${isSingle ? 'is' : 'are'} not published`,
+    ...shown.map(([file, componentIds]) => `${file}, used by ${formatNames(componentIds)}`),
+    ...(hiddenCount > 0 ? [`and ${hiddenCount} more`] : []),
+    `Only text source files in the directory of a catalog item are published. A checkout needs its own copy of ${isSingle ? 'this file' : 'these files'}.`,
+  ].join('\n');
 };
 
 /**
@@ -229,33 +249,33 @@ export const publishEntity = async (handoff: Handoff, kind: TransferEntityKind, 
   const { client, url } = transport;
 
   if (!handoff.skipBuild) {
-    Logger.info(kind === 'page' ? `Preparing page "${id}" for publish…` : `Building ${kind} "${id}" for publish…`);
-    await runTargetedBuild(handoff, kind, id);
+    const endProgress = kind === 'page' ? undefined : Logger.progress(`Building ${id}`);
+    try {
+      await runTargetedBuild(handoff, kind, id);
+    } finally {
+      endProgress?.();
+    }
   }
 
   const pkg = await buildPublishPackage(handoff, kind, id);
   assertRequiredArtifactsPresent(pkg);
+  const unpublishedSources = await collectUnpublishedSources(handoff, kind, [id]);
+  if (unpublishedSources) Logger.warn(unpublishedSources);
 
-  const contents = `${pkg.artifacts.length} artifact(s), ${pkg.files.length} source file(s)`;
-  if (!client) {
-    const blobs = await sendPackage(transport, kind, id, pkg);
-    Logger.info(`Would publish ${kind} "${id}" (${contents}${blobNote(blobs)}).`);
-    Logger.success(`Dry run: ${kind} "${id}" would be published.`);
-    return;
-  }
-
-  Logger.info(`Uploading ${kind} "${id}" to ${url} (${contents})…`);
+  const contents = describeContents(pkg.artifacts.length, pkg.files.length);
+  const endProgress = client ? Logger.progress(`Publishing ${id} to ${url}`) : undefined;
   try {
-    const blobs = await sendPackage(transport, kind, id, pkg);
-    if (blobs > 0) Logger.info(`Sent ${blobs} large artifact(s) as blobs.`);
+    await sendPackage(transport, kind, id, pkg);
   } catch (error) {
     if (error instanceof RegistryClientError) {
       throw new PublishError(describeUploadFailure(error, url, 'package'));
     }
     throw error;
+  } finally {
+    endProgress?.();
   }
 
-  Logger.success(`Published ${kind} "${id}" to the registry.`);
+  Logger.success(client ? `Published ${id} to ${url} (${contents})` : `${id} would be published (${contents})`);
 };
 
 /** The published-content hash a bulk publish compares for skip-unchanged (artifact for rendered kinds, source for pages). */
@@ -264,30 +284,25 @@ const entityHash = (value: { artifactHash?: string; sourceHash?: string }): stri
 /** What a bulk build could not build. Those entities are reported as failed and never uploaded. */
 type BuildFailures = {
   componentIds: Set<string>;
+  patternIds: Set<string>;
   /** Declarations that did not load, relative to the working directory. */
   invalidDeclarations: string[];
 };
 
-const NO_BUILD_FAILURES: BuildFailures = { componentIds: new Set(), invalidDeclarations: [] };
+const NO_BUILD_FAILURES: BuildFailures = { componentIds: new Set(), patternIds: new Set(), invalidDeclarations: [] };
 
 /**
  * A declaration that did not load has no id, so only a run that publishes every entity counts it. A
- * run with ids names an undeclared id as unknown instead.
+ * run with ids names an undeclared id as unknown instead. The build already logged the cause.
  */
-const countInvalidDeclarations = (failures: BuildFailures, ids: string[] | undefined): number => {
-  if (ids) return 0;
-  for (const declaration of failures.invalidDeclarations) {
-    Logger.error(`${declaration}: the declaration did not load. The warning above gives the cause.`);
-  }
-  return failures.invalidDeclarations.length;
-};
+const getInvalidDeclarations = (failures: BuildFailures, ids: string[] | undefined): string[] => (ids ? [] : failures.invalidDeclarations);
 
 /**
  * Run one build covering every entity of the kind, so a bulk publish builds once instead of per id.
  * Pages carry no rendered artifacts. Components need the global artifacts + all components; patterns
  * additionally need all patterns composed (each references pre-built component HTML).
  *
- * A component that fails does not stop the run, so the entities that built still publish.
+ * A component or pattern that fails does not stop the run, so the entities that built still publish.
  */
 const runBulkBuild = async (handoff: Handoff, kind: TransferEntityKind): Promise<BuildFailures> => {
   if (kind === 'page') {
@@ -300,23 +315,31 @@ const runBulkBuild = async (handoff: Handoff, kind: TransferEntityKind): Promise
     await processComponents(handoff, undefined, undefined, { failOnError: true });
   } catch (error) {
     if (!(error instanceof ComponentBuildError)) throw error;
-    failures = { componentIds: new Set(error.componentIds), invalidDeclarations: error.invalidDeclarations };
+    failures = { ...failures, componentIds: new Set(error.componentIds), invalidDeclarations: error.invalidDeclarations };
   }
   if (kind === 'pattern') {
-    await processPatterns(handoff);
+    try {
+      await processPatterns(handoff, { failOnError: true });
+    } catch (error) {
+      if (!(error instanceof PatternBuildError)) throw error;
+      failures = { ...failures, patternIds: new Set(error.patternIds) };
+    }
   }
   return failures;
 };
 
+const DID_NOT_BUILD = 'Did not build. See the errors above.';
+
 const buildFailureOf = (handoff: Handoff, kind: TransferEntityKind, id: string, failures: BuildFailures): string | undefined => {
   if (kind === 'component') {
-    return failures.componentIds.has(id) ? 'The component did not build. The errors above give the cause.' : undefined;
+    return failures.componentIds.has(id) ? DID_NOT_BUILD : undefined;
   }
   if (kind === 'pattern') {
     const broken = (handoff.runtimeConfig?.entities.patterns[id]?.components ?? [])
       .map((ref) => ref.id)
       .filter((componentId) => failures.componentIds.has(componentId));
-    return broken.length ? `It composes components that did not build: ${Array.from(new Set(broken)).join(', ')}.` : undefined;
+    if (broken.length) return `Uses components that did not build: ${Array.from(new Set(broken)).join(', ')}`;
+    return failures.patternIds.has(id) ? DID_NOT_BUILD : undefined;
   }
   return undefined;
 };
@@ -350,8 +373,8 @@ const selectEntityIds = (available: string[], requested: string[] | undefined, k
  * Assemble and upload the selected entities of one kind. The caller runs the build, because a catalog
  * run covers both entity lanes from one build.
  *
- * A per-entity failure is collected and never aborts the rest. Failures are reported here, and the
- * count is returned so the caller raises one error for the whole run.
+ * A per-entity failure is collected and never aborts the rest. Failures are reported here, and their
+ * ids are returned so the caller raises one error for the whole run.
  */
 const uploadEntities = async (
   handoff: Handoff,
@@ -359,13 +382,10 @@ const uploadEntities = async (
   kind: TransferEntityKind,
   ids: string[] | undefined,
   buildFailures: BuildFailures = NO_BUILD_FAILURES
-): Promise<number> => {
+): Promise<string[]> => {
   const { client, url } = transport;
   const targets = selectEntityIds(await listWorkspaceEntityIds(handoff, kind), ids, kind);
-  if (targets.length === 0) {
-    Logger.success(`No ${kind}s are declared in this workspace; nothing to publish.`);
-    return 0;
-  }
+  if (targets.length === 0) return [];
 
   // Without a registry there is nothing to compare against, so a dry run reports every target.
   let remote: EntitySummary[] = [];
@@ -374,19 +394,16 @@ const uploadEntities = async (
       remote = await client.listEntities(kind);
     } catch {
       // If the summary listing fails we simply publish everything (the server still overwrites in place).
-      Logger.info(`Could not read current registry ${kind}s; publishing all.`);
+      Logger.warn(`Could not compare the ${kind}s with the registry, so all of them are published`);
     }
   }
   const remoteHashById = new Map(remote.map((entry) => [entry.id, entityHash(entry)]));
 
-  let published = 0;
-  let unchanged = 0;
-  const failed: { id: string; message: string }[] = [];
-
+  const report = new PublishReport({ noun: kind, ids: targets, url, isDryRun: handoff.dryRun });
   for (const id of targets) {
     const buildFailure = buildFailureOf(handoff, kind, id, buildFailures);
     if (buildFailure) {
-      failed.push({ id, message: buildFailure });
+      report.failed(id, buildFailure);
       continue;
     }
     try {
@@ -396,29 +413,20 @@ const uploadEntities = async (
       const remoteHash = remoteHashById.get(id);
       const localHash = entityHash(pkg.build);
       if (!handoff.force && remoteHash && localHash && remoteHash === localHash) {
-        unchanged += 1;
-        Logger.info(`Unchanged: ${id}`);
+        report.unchanged();
         continue;
       }
 
-      const blobs = await sendPackage(transport, kind, id, pkg);
-      published += 1;
-      Logger.info(
-        `${publishedLabel(handoff)}: ${id} (${pkg.artifacts.length} artifact(s), ${pkg.files.length} source file(s)${blobNote(blobs)})`
-      );
+      await sendPackage(transport, kind, id, pkg);
+      report.published(id, describeContents(pkg.artifacts.length, pkg.files.length));
     } catch (error) {
-      failed.push({ id, message: describePublishError(error, url, 'package') });
+      report.failed(id, describePublishError(error, url, 'package'));
     }
   }
 
-  Logger.success(
-    `${kind[0].toUpperCase()}${kind.slice(1)}s publish complete — ${published} ${handoff.dryRun ? 'would be published' : 'published'}, ` +
-      `${unchanged} unchanged${failed.length ? `, ${failed.length} failed` : ''}.`
-  );
-  for (const failure of failed) {
-    Logger.error(`${failure.id}: ${failure.message}`);
-  }
-  return failed.length;
+  const unpublishedSources = await collectUnpublishedSources(handoff, kind, report.publishedIds);
+  if (unpublishedSources) report.warn(unpublishedSources);
+  return report.finish();
 };
 
 /**
@@ -434,14 +442,15 @@ export const publishEntities = async (handoff: Handoff, kind: TransferEntityKind
 
   let buildFailures = NO_BUILD_FAILURES;
   if (!handoff.skipBuild) {
-    Logger.info(`Building ${kind}s for publish…`);
     buildFailures = await runBulkBuild(handoff, kind);
   }
 
-  const failed = (await uploadEntities(handoff, transport, kind, ids, buildFailures)) + countInvalidDeclarations(buildFailures, ids);
-  if (failed > 0) {
-    throw new PublishError(`${failed} ${kind}(s) failed to publish.`);
-  }
+  if ((await listWorkspaceEntityIds(handoff, kind)).length === 0) Logger.log(`No ${kind}s to publish`);
+  const failed = [
+    ...getInvalidDeclarations(buildFailures, ids),
+    ...(await uploadEntities(handoff, transport, kind, ids, buildFailures)),
+  ];
+  if (failed.length > 0) throw new PublishError(describeFailedItems(failed, kind, 'publish'));
 };
 
 /**
@@ -492,16 +501,16 @@ export const publishCatalog = async (handoff: Handoff, ids?: string[]): Promise<
 
   let buildFailures = NO_BUILD_FAILURES;
   if (!handoff.skipBuild) {
-    Logger.info('Building catalog items for publish…');
     // The pattern build runs the component build first, so one call covers both lanes.
     buildFailures = await runBulkBuild(handoff, 'pattern');
   }
 
-  let failed = countInvalidDeclarations(buildFailures, ids);
+  const catalogIds = await Promise.all(lanes.map((lane) => listWorkspaceEntityIds(handoff, lane.kind)));
+  if (catalogIds.flat().length === 0) Logger.log('No catalog items to publish');
+
+  const failed = [...getInvalidDeclarations(buildFailures, ids)];
   for (const lane of lanes) {
-    failed += await uploadEntities(handoff, transport, lane.kind, lane.ids, buildFailures);
+    failed.push(...(await uploadEntities(handoff, transport, lane.kind, lane.ids, buildFailures)));
   }
-  if (failed > 0) {
-    throw new PublishError(`${failed} catalog item(s) failed to publish.`);
-  }
+  if (failed.length > 0) throw new PublishError(describeFailedItems(failed, 'catalog item', 'publish'));
 };

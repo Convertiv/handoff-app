@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import fs from 'fs-extra';
 import { Types as CoreTypes } from 'handoff-core';
 import cloneDeep from 'lodash/cloneDeep';
@@ -124,6 +125,7 @@ type ComponentBuildOutcome = {
   summary: ComponentListObject;
   failed: boolean;
   errors: BuildInputs['errors'];
+  elapsedMs: number;
   sources?: BuiltComponentSources;
   sharedStyles?: string;
 };
@@ -140,6 +142,18 @@ const buildFinishMessage = (data: TransformComponentTokensResult, plan: Componen
   ].filter(Boolean);
   const details = [parts.join(', '), reason].filter(Boolean).join('; ');
   return `Built ${data.id} in ${formatDurationMs(elapsedMs)}${details ? ` (${details})` : ''}`;
+};
+
+/** e.g. "5 previews". Empty when there are none. */
+const formatPreviewCount = (previews: object | undefined): string => {
+  const count = Object.keys(previews ?? {}).length;
+  return count > 0 ? formatCount(count, 'preview') : '';
+};
+
+/** e.g. "badge (5 previews)" */
+export const formatBuiltComponent = ({ id, previews }: Pick<ComponentListObject, 'id' | 'previews'>): string => {
+  const count = formatPreviewCount(previews);
+  return count ? `${id} (${count})` : id;
 };
 
 /**
@@ -208,10 +222,12 @@ export type ProcessComponentsOptions = {
   /** Collects the id of each component this run built. Components the cache skipped are not added. */
   builtIds?: Set<string>;
   /**
-   * Collects the failures of this run and leaves the log to the caller, which can then report several
-   * runs as one. Without it, the run logs its own result.
+   * Collects the failures of this run. The run then logs nothing, and the caller logs the result. Watch
+   * mode uses this to log several runs as one.
    */
   failures?: ComponentBuildFailure[];
+  /** Prints one line per component. Watch mode leaves it off for rebuilds. */
+  listBuilt?: boolean;
 };
 
 /**
@@ -404,7 +420,7 @@ export async function processComponents(
       try {
         data = await buildComponentCss(data, handoff, inputs);
       } catch (error) {
-        recordBuildError(inputs, 'Style build failed', error);
+        recordBuildError(inputs, 'Style build', error);
       }
     }
     // Build previews (HTML, snapshots, etc) if needed.
@@ -434,8 +450,9 @@ export async function processComponents(
     data.properties = ensureIds(data.properties);
     data.previews = getDocumentedPreviews(data.previews);
 
+    const elapsedMs = runsViteBuildSteps ? Date.now() - viteBuildStartedAtMs : 0;
     if (!inputs.failed && runsViteBuildSteps) {
-      Logger.debug(buildFinishMessage(data, buildPlan, Date.now() - viteBuildStartedAtMs, rebuildReasons.get(runtimeComponentId)));
+      Logger.debug(buildFinishMessage(data, buildPlan, elapsedMs, rebuildReasons.get(runtimeComponentId)));
     }
 
     // Write the updated component data to the API file for external access and caching.
@@ -473,7 +490,7 @@ export async function processComponents(
       }
     }
 
-    return { summary, failed: inputs.failed, errors: inputs.errors, sources, sharedStyles: data.sharedStyles };
+    return { summary, failed: inputs.failed, errors: inputs.errors, elapsedMs, sources, sharedStyles: data.sharedStyles };
   };
 
   const requestedIds = id ? [id] : allComponentIds;
@@ -484,18 +501,37 @@ export async function processComponents(
   const serialIds = idsToBuild.filter((componentId) => !isParallel(componentId));
   const poolSize = Math.min(handoff.config?.build?.concurrency ?? DEFAULT_BUILD_CONCURRENCY, parallelIds.length);
   const startedAtMs = Date.now();
+  const idWidth = Math.max(0, ...idsToBuild.map((componentId) => componentId.length));
 
   const skippedCount = requestedIds.length - idsToBuild.length;
-  const endProgress = !id && idsToBuild.length > 0 ? Logger.progress(`Building ${formatCount(idsToBuild.length, 'component')}`) : undefined;
+  let endProgress: (() => void) | undefined;
+  if (!id && idsToBuild.length > 0) {
+    const message = `Building ${formatCount(idsToBuild.length, 'component')}`;
+    if (options.listBuilt) Logger.log(`${message}…`);
+    else endProgress = Logger.progress(message);
+  }
+
+  // Call it after the logs of the component are printed, so that the last line is marked as the last.
+  const finishComponent = (componentId: string, outcome: ComponentBuildOutcome): void => {
+    outcomes.set(componentId, outcome);
+    if (!options.listBuilt) return;
+    const previews = formatPreviewCount(outcome.summary.previews).padEnd('99 previews'.length);
+    const details = chalk.gray(`${previews}  ${formatDurationMs(outcome.elapsedMs)}`);
+    // The error of a failed component is logged at the end of the run.
+    Logger.listItem(outcome.failed ? componentId : `${componentId.padEnd(idWidth)}  ${details}`, {
+      status: outcome.failed ? 'error' : 'success',
+      isLast: outcomes.size === idsToBuild.length,
+    });
+  };
 
   try {
     await runPool(parallelIds, poolSize, async (componentId) => {
       const build = () => buildComponent(componentId);
       // A single build prints its log directly.
-      outcomes.set(componentId, await (poolSize > 1 ? Logger.grouped(build) : build()));
+      finishComponent(componentId, await (poolSize > 1 ? Logger.grouped(build) : build()));
     });
     for (const componentId of serialIds) {
-      outcomes.set(componentId, await buildComponent(componentId));
+      finishComponent(componentId, await buildComponent(componentId));
     }
   } finally {
     endProgress?.();
@@ -514,7 +550,7 @@ export async function processComponents(
     const builtCount = idsToBuild.length - failedIds.length;
     const skippedNote = skippedCount > 0 ? ` (${skippedCount} unchanged)` : '';
     if (builtCount > 0) {
-      const subject = id ?? formatCount(builtCount, 'component');
+      const subject = id ? formatBuiltComponent(outcomes.get(id).summary) : formatCount(builtCount, 'component');
       Logger.success(`Built ${subject} in ${formatDurationMs(Date.now() - startedAtMs)}${skippedNote}`);
     } else if (idsToBuild.length === 0 && skippedCount > 0) {
       Logger.success(`${formatCount(skippedCount, 'component')} unchanged`);

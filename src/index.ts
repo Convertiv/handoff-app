@@ -109,31 +109,24 @@ const onlyId = (value?: string | string[]): string | undefined => {
  */
 const runKinds = async (
   targets: readonly ContentTarget[],
-  verb: 'publish' | 'checkout',
-  dryRun: boolean,
+  verb: 'publish' | 'check out',
   run: (kind: RegistryEntityKind, ids?: string[]) => Promise<unknown>
 ): Promise<void> => {
   const kinds = targets.map(normalizeTarget);
-  const failed: { kind: RegistryEntityKind; message: string }[] = [];
+  const failed: RegistryEntityKind[] = [];
+  const loggedMessages = new Set<string>();
   for (const { kind, ids } of kinds) {
     try {
       await run(kind, ids);
     } catch (error) {
+      failed.push(kind);
       const message = error instanceof Error ? error.message : String(error);
-      failed.push({ kind, message });
-      Logger.error(`Failed to ${verb} ${kind}: ${message}`);
+      // Every kind fails with the same message when, for example, no registry is configured.
+      if (!loggedMessages.has(message)) Logger.error(message);
+      loggedMessages.add(message);
     }
   }
-
-  const succeeded = kinds.length - failed.length;
-  const outcome = verb === 'publish' ? 'published' : 'checked out';
-  Logger.success(
-    `${dryRun ? 'Dry run' : `${verb[0].toUpperCase()}${verb.slice(1)} complete`} — ${succeeded}/${kinds.length} kind(s) ` +
-      `${dryRun ? `would be ${outcome}` : outcome}${failed.length ? `, ${failed.length} failed` : ''}.`
-  );
-  if (failed.length > 0) {
-    throw new Error(`${failed.length} kind(s) failed to ${verb}: ${failed.map((entry) => entry.kind).join(', ')}.`);
-  }
+  if (failed.length > 0) throw new Error(`Failed to ${verb}: ${failed.join(', ')}`);
 };
 
 class Handoff {
@@ -459,13 +452,13 @@ class Handoff {
    * rest; the run throws at the end if any kind failed.
    */
   async publishAll(targets: readonly ContentTarget[] = ALL_KIND_ORDER): Promise<Handoff> {
-    await runKinds(targets, 'publish', this.dryRun, (kind, ids) => this.publishKind(kind, ids));
+    await runKinds(targets, 'publish', (kind, ids) => this.publishKind(kind, ids));
     return this;
   }
 
   /** Checkout every content kind, or the given subset, in the same order. Mirrors {@link publishAll}. */
   async checkoutAll(targets: readonly ContentTarget[] = ALL_KIND_ORDER): Promise<Handoff> {
-    await runKinds(targets, 'checkout', this.dryRun, (kind, ids) => this.checkoutKind(kind, ids));
+    await runKinds(targets, 'check out', (kind, ids) => this.checkoutKind(kind, ids));
     return this;
   }
 

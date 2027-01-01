@@ -63,7 +63,7 @@ export const buildPreviews = async (
   if (!previewPlugins) {
     recordBuildError(
       inputs,
-      'Preview build failed',
+      'Preview build',
       new Error(`No preview support for renderer "${renderer}"${sourceFormat ? ` and source format "${sourceFormat}"` : ''}`)
     );
     return data;
@@ -96,7 +96,7 @@ export const buildPreviews = async (
 
     await withPreservedNodeEnv(() => viteBuild(withBuildInputs(viteConfig, inputs)));
   } catch (error) {
-    recordBuildError(inputs, 'Preview build failed', error);
+    recordBuildError(inputs, 'Preview build', error);
   }
 
   return data;

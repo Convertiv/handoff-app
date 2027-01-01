@@ -19,6 +19,7 @@ import { buildMainJS } from '../transformers/preview/component/javascript';
 import type { RuntimeMode } from '../types/config';
 import { formatDurationMs } from '../utils/duration';
 import { Logger } from '../utils/logger';
+import { getPackageVersion } from '../utils/version';
 import { generateTokensApi, persistClientConfig } from './client-config';
 import { ScreenBuildError } from '../screens/build/check';
 import { SCREENS_GENERATED_FILES } from '../screens/build/generate';
@@ -174,14 +175,36 @@ const runNextBuild = async (appPath: string, target: BuildTarget, errorLabel: st
   });
 };
 
-/** Startup lines of `next dev` that the ready message replaces. */
+/** Startup lines of `next dev` that are hidden. `runNextDev` prints its own. */
 const NEXT_BANNER = /^\s*(▲ Next\.js|- (Local|Network|Environments|Experiments)\b|[✓✔] Starting|$)/;
-/** An entry of the "Experiments" list, which is indented deeper than a status line. */
+/** An entry of the "Experiments" list. It has more indent than a status line. */
 const NEXT_EXPERIMENT = /^\s{3,}[✓⨯·]\s/;
 
+/** Lines that need no action. API and MCP clients expect some 4xx replies, so only a missing page counts as a problem. */
+const isRoutineNextLine = (text: string, basePath: string): boolean => {
+  if (/^○ Compiling |^✓ Compiled \/_error /.test(text)) return true;
+  const request = text.match(/^[A-Z]+ (\/\S*) (\d{3}) in /);
+  if (!request) return false;
+  const status = Number(request[2]);
+  const route = request[1].slice(basePath.length);
+  const isPage = !/^\/(api|\.well-known|_next)(\/|$)/.test(route);
+  return status < 500 && !(status === 404 && isPage);
+};
+
+const logNextLine = (line: string, basePath: string): void => {
+  const text = stripVTControlCharacters(line).trim();
+  if (!text) return;
+  const [, symbol, message] = text.match(/^([✓⚠⨯])\s+(.*)$/) ?? [];
+  if (isRoutineNextLine(text, basePath)) Logger.debug(text, undefined, 'next');
+  else if (symbol === '✓') Logger.success(message, 'next');
+  else if (symbol === '⚠') Logger.warn(message, 'next');
+  else if (symbol === '⨯') Logger.error(message, undefined, 'next');
+  else Logger.childProcessLine(line.replace(/^ /, ''));
+};
+
 /**
- * Run `next dev` until it exits. Its banner is replaced by one ready message, and its other lines are
- * passed through as they arrive. Rejects when the server fails.
+ * Run `next dev` until it exits. Prints the URLs in place of the Next.js banner, and hides routine
+ * requests. Rejects when the server fails.
  */
 const runNextDev = (handoff: Handoff, appPath: string): Promise<void> => {
   const port = handoff.config.app.ports?.app ?? 3000;
@@ -192,13 +215,14 @@ const runNextDev = (handoff: Handoff, appPath: string): Promise<void> => {
   const onLine = (line: string): void => {
     const text = stripVTControlCharacters(line);
     if (isReady) {
-      if (text.trim()) Logger.childProcessLine(line.replace(/^ /, ''));
+      logNextLine(line, basePath);
       return;
     }
     const url = text.match(/- (Local|Network):\s+(\S+)/);
     if (url) urls[url[1] === 'Local' ? 'local' : 'network'] = url[2];
     if (/[✓✔] Ready in/.test(text)) {
       isReady = true;
+      Logger.endProgress();
       Logger.success(`Ready in ${formatDurationMs(process.uptime() * 1000)}`);
       Logger.log('');
       Logger.log(`  Local    ${urls.local}${basePath}`);
@@ -227,8 +251,12 @@ const runNextDev = (handoff: Handoff, appPath: string): Promise<void> => {
   }
 
   return new Promise<void>((resolve, reject) => {
-    nextProcess.once('error', (error) => reject(new HandoffBuildError(`Next.js did not start: ${error.message}`)));
+    nextProcess.once('error', (error) => {
+      Logger.endProgress();
+      reject(new HandoffBuildError(`Next.js did not start: ${error.message}`));
+    });
     nextProcess.once('close', (code, signal) => {
+      Logger.endProgress();
       if (code === 0 || signal === 'SIGINT' || signal === 'SIGTERM') resolve();
       else reject(new HandoffBuildError(`Next.js stopped (${signal ?? `exit code ${code}`})`));
     });
@@ -237,7 +265,7 @@ const runNextDev = (handoff: Handoff, appPath: string): Promise<void> => {
 
 const MIGRATE_COMMAND = 'handoff-app db:migrate';
 
-/** The last lines of a build: where the output is, and the commands that come next. */
+/** Prints the output directory and the commands to run next. */
 const logOutput = (handoff: Handoff, outputPath: string, nextSteps: Record<string, string> = {}): void => {
   const rows = Object.entries({ Output: path.relative(handoff.workingPath, outputPath), ...nextSteps });
   const width = Math.max(...rows.map(([label]) => label.length)) + 2;
@@ -356,7 +384,7 @@ const initializeProjectApp = async (handoff: Handoff, options: InitializeProject
   const destPath = path.resolve(appPath, 'css', 'theme.css');
   if (fs.existsSync(customThemePath)) {
     await fs.copy(customThemePath, destPath, { overwrite: true });
-    Logger.debug('Custom theme.css loaded');
+    Logger.debug('Using theme.css');
   } else {
     // create a empty theme.css file
     await fs.writeFile(destPath, '');
@@ -417,6 +445,7 @@ const initializeProjectApp = async (handoff: Handoff, options: InitializeProject
     '%HANDOFF_WEBSOCKET_PORT%': escapedWebsocketPort,
     '%HANDOFF_RUNTIME_MODE%': escapedRuntimeMode,
     '%HANDOFF_MCP_ENABLED%': escapedMcpEnabled,
+    '%HANDOFF_APP_VERSION%': getPackageVersion(),
     '%HANDOFF_ANONYMOUS_ACCESS%': escapedAnonymousAccess,
     '%HANDOFF_REGISTRY_DRIVER%': escapedRegistryDriver,
     '%HANDOFF_REGISTRY_DATABASE_URL_ENV%': escapedDatabaseUrlEnv,
@@ -493,7 +522,7 @@ const buildApp = async (
   // Build components, then patterns (patterns depend on component output)
   if (!skipComponents) {
     await buildComponents(handoff);
-    await buildPatterns(handoff);
+    await buildPatterns(handoff, { listBuilt: true, failOnError: true });
   }
 
   // Prepare app
@@ -908,7 +937,7 @@ const buildRegistryApp = async (handoff: Handoff, buildPackage: BuildPackage = '
   // a workspace project can produce a registry app without flipping its own runtime mode.
   const sourceMode = handoff.config?.runtime?.mode ?? 'workspace';
   if (sourceMode !== 'registry') {
-    Logger.debug(`Source runtime.mode is "${sourceMode}"; forcing "registry" mode in the packaged registry app.`);
+    Logger.debug(`Building in registry mode. The config sets runtime.mode to "${sourceMode}".`);
   }
 
   // The driver stays single-sourced from config (never flipped by the package flag), so build and
@@ -918,7 +947,7 @@ const buildRegistryApp = async (handoff: Handoff, buildPackage: BuildPackage = '
   // validated — it is guidance only and never fails the build.
   if (buildPackage === 'vercel' && resolveRegistryDriver(handoff.config) === 'pg') {
     Logger.warn(
-      `The "pg" driver can exhaust database connections on Vercel. Point ${resolveDatabaseUrlEnv(handoff.config)} at a pooled endpoint, ` +
+      `The "pg" driver can run out of database connections on Vercel. Use a pooled connection in ${resolveDatabaseUrlEnv(handoff.config)}, ` +
         'or set runtime.registry.database.driver to "neon".'
     );
   }
@@ -1005,11 +1034,13 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
   await applyWorkspaceAssets(handoff);
   await buildMainJS(handoff);
   await buildMainCss(handoff);
-  await processComponents(handoff);
+  await processComponents(handoff, undefined, undefined, { listBuilt: true });
 
   // Build patterns after components are ready
-  await buildPatterns(handoff);
+  await buildPatterns(handoff, { listBuilt: true });
 
+  // `runNextDev` ends the progress when the server is ready.
+  Logger.progress('Starting app');
   const appPath = await initializeProjectApp(handoff);
 
   // Persist client configuration
@@ -1068,6 +1099,7 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
 export const devApp = async (handoff: Handoff): Promise<void> => {
   await syncWorkspaceTokens(handoff);
   await applyWorkspaceAssets(handoff);
+  Logger.progress('Starting app');
   // Prepare app
   const appPath = await initializeProjectApp(handoff);
 

@@ -8,7 +8,7 @@ import type { InlineConfig, Plugin } from 'vite';
 export interface BuildInputs {
   files: Set<string>;
   failed: boolean;
-  /** The errors behind `failed`. The caller reports each distinct one once per run. */
+  /** Why the build failed. `processComponents` logs these when the run ends. */
   errors: { step: string; error: unknown }[];
 }
 
