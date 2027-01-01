@@ -68,7 +68,6 @@ workspace, and coding agents get more help to find and use Handoff.
 * Added `build.concurrency` (`HANDOFF_BUILD_CONCURRENCY`) to set how many
   components build at the same time. The default is 4, or the number of CPU
   cores if that is lower.
-* The build prints one line per component and hides the Vite output.
 * The properties table shows default values for default-exported React
   components, and real types instead of `enum` for named exports.
 * Fixed the properties table for files that export several React components.
@@ -76,6 +75,9 @@ workspace, and coding agents get more help to find and use Handoff.
 
 ### Other changes
 
+* `start`, `build`, `publish`, and `checkout` print shorter output and show each
+  error once. Use `--debug` for details.
+* `checkout` prompts to overwrite tokens and assets default to No.
 * A config change in `start` rebuilds only the components it affects. When the
   config file is deleted, the last loaded config stays in use.
 * Element previews have padding inside the frame. Removed the page background
@@ -87,6 +89,7 @@ workspace, and coding agents get more help to find and use Handoff.
 * Run `db:migrate` on the registry database. It adds the `documents` table and
   the anonymous MCP rate limits.
 * Commit `handoff/data/`. It holds the documents that screens store.
+* A pattern with no usable components now fails `build` and `publish`.
 * Build hooks can run for several components at once. If a hook keeps state
   between calls, set `build.concurrency` to 1.
 * Saved custom previews of React components can be marked as changed after the
