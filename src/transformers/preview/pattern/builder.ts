@@ -238,7 +238,15 @@ export async function processPatterns(handoff: Handoff, options?: ProcessPattern
   const existingList = await readPatternSummaryApi(handoff);
   if (!existingList) {
     Logger.warn('Partial pattern rebuild requested but patterns.json is missing; rebuilding all patterns.');
-    return processPatterns(handoff, { failOnError: options?.failOnError });
+    try {
+      return await processPatterns(handoff, { failOnError: options?.failOnError });
+    } catch (error) {
+      // The full rebuild fails for any pattern. Only the requested ones fail this run.
+      if (!(error instanceof PatternBuildError)) throw error;
+      const failedIds = error.patternIds.filter((patternId) => onlyPatternIds.has(patternId));
+      if (failedIds.length > 0) throw new PatternBuildError(failedIds);
+      return (await readPatternSummaryApi(handoff)) ?? [];
+    }
   }
 
   const existingById = new Map(existingList.map((p) => [p.id, p]));
