@@ -48,6 +48,8 @@ A new renderer needs:
   mismatch check and the sibling-file fallback
 - An entry point file, plus its `exports` and `typesVersions` entries in `package.json`
 - A `RENDERER_PLUGINS` row in `transformers/preview/component/html.ts`
+- A `BUILDS_IN_PARALLEL` row in `transformers/preview/component/builder.ts`: whether several components
+  of the renderer can build at the same time
 - A call to `this.addWatchFile()` in its preview plugin for each file the build reads outside the
   import graph, such as an Angular `templateUrl` or a Vue `<template src>`. With `clientRenderPlugin()`,
   list them in `watchFiles`. The build cache, `start`, and `publish` then track the file. Imported
@@ -58,7 +60,7 @@ A new renderer needs:
   `transformers/README.md`, "Framework tooling"). A project then installs only the tooling of the
   renderers it uses
 
-`RENDERERS` and `RENDERER_PLUGINS` are `Record<RendererKind, …>` with required fields, so the build
+`RENDERERS`, `RENDERER_PLUGINS` and `BUILDS_IN_PARALLEL` are `Record<RendererKind, …>` with required fields, so the build
 fails until the renderer is complete. No existing renderer file changes.
 
 ## Why the renderer is stamped into the declaration

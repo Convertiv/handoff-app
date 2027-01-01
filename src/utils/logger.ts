@@ -1,9 +1,20 @@
-import readline from 'readline';
+import { AsyncLocalStorage } from 'async_hooks';
+import { format as formatArgs } from 'util';
 
 import chalk from 'chalk';
 
-/** Logical source of a log line — used for a fixed-width–style colored tag after the timestamp. */
+/** Logical source of a log line. `HANDOFF_LOG_SCOPES` filters by it, and debug output shows it as a tag. */
 export type LogScope = 'handoff' | 'vite' | 'next';
+
+type ConsoleMethod = 'log' | 'warn' | 'error';
+
+type LogBuffer = { lines: { method: ConsoleMethod; args: unknown[] }[]; isOpen: boolean };
+
+const CLEAR_LINE = '\r\x1b[K';
+const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+/** The buffer of the enclosing {@link Logger.grouped} call. */
+const activeBuffer = new AsyncLocalStorage<LogBuffer>();
 
 /**
  * Env (e.g. project `.env` via `dotenv/config`):
@@ -22,6 +33,10 @@ export class Logger {
 
   /** Enabled scopes; defaults to all of `handoff`, `vite`, `next`. */
   private static scopesFilter: Set<LogScope> = new Set<LogScope>(['handoff', 'vite', 'next']);
+
+  private static showsTime = false;
+
+  private static activeSpinner: { text: () => string; timer: NodeJS.Timeout } | null = null;
 
   static init(options?: { debug?: boolean }) {
     this.applyEnvConfig();
@@ -66,8 +81,49 @@ export class Logger {
     }
   }
 
+  /**
+   * Holds back the lines that `run` and its async work log, and prints them together when it ends, so
+   * parallel tasks do not mix their output.
+   */
+  static async grouped<T>(run: () => Promise<T>): Promise<T> {
+    const buffer: LogBuffer = { lines: [], isOpen: true };
+    try {
+      return await activeBuffer.run(buffer, run);
+    } finally {
+      // A line that arrives after the block is printed goes straight to the console.
+      buffer.isOpen = false;
+      for (const { method, args } of buffer.lines) this.print(method, args);
+    }
+  }
+
+  private static write(method: ConsoleMethod, ...args: unknown[]) {
+    const buffer = activeBuffer.getStore();
+    if (buffer?.isOpen) {
+      buffer.lines.push({ method, args });
+      return;
+    }
+    this.print(method, args);
+  }
+
+  private static print(method: ConsoleMethod, args: unknown[]) {
+    if (!this.activeSpinner) {
+      console[method](...args);
+    } else if (method === 'log') {
+      // One write replaces the spinner with the line and draws it again below. With separate writes it flickers.
+      process.stdout.write(`${CLEAR_LINE}${formatArgs(...args)}\n${this.activeSpinner.text()}`);
+    } else {
+      process.stdout.write(CLEAR_LINE);
+      console[method](...args);
+      process.stdout.write(this.activeSpinner.text());
+    }
+  }
+
   private static scopeEnabled(scope: LogScope): boolean {
     return this.scopesFilter.has(scope);
+  }
+
+  private static isDebug(): boolean {
+    return this.debugMode || this.severityThreshold === 0;
   }
 
   /** Message severities: debug=0, info-tier=1, warn=2, error=3 */
@@ -75,12 +131,6 @@ export class Logger {
     return severity >= this.severityThreshold;
   }
 
-  private static getTimestamp(): string {
-    const now = new Date();
-    return chalk.gray(`[${now.toISOString()}]`);
-  }
-
-  /** Short label shown after the timestamp so you can scan for handoff vs vite vs next. */
   private static scopeTag(scope: LogScope): string {
     const tags: Record<LogScope, string> = {
       handoff: chalk.blue.bold('[handoff]'),
@@ -90,79 +140,116 @@ export class Logger {
     return tags[scope];
   }
 
-  private static basePrefix(scope: LogScope): string {
-    return `${this.getTimestamp()} ${this.scopeTag(scope)}`;
+  /** Debug output shows the full time and the scope. Other output shows the time only in watch mode. */
+  private static prefix(scope: LogScope): string {
+    const now = new Date();
+    if (this.isDebug()) return `${chalk.gray(`[${now.toISOString()}]`)} ${this.scopeTag(scope)} `;
+    return this.showsTime ? `${chalk.gray(now.toTimeString().slice(0, 8))} ` : '';
+  }
+
+  /** Indents the lines after the first to align with the message. */
+  private static format(scope: LogScope, body: string, symbol = ''): string {
+    if (!body && !this.isDebug()) return '';
+    const showsOnlyTime = this.showsTime && !this.isDebug();
+    // In watch mode, text without a symbol lines up with text that has one.
+    if (!symbol) return `${this.prefix(scope)}${showsOnlyTime ? '  ' : ''}${body}`;
+    const indent = ' '.repeat(showsOnlyTime ? 'HH:MM:SS ✓ '.length : 2);
+    return `${this.prefix(scope)}${symbol} ${body.replace(/\n(?=.)/g, `\n${indent}`)}`;
+  }
+
+  /** Shows the time on every line from now on. Watch mode calls this after startup. */
+  static showTime() {
+    this.showsTime = true;
+  }
+
+  /**
+   * Shows a spinner for a slow step. Call the returned function to remove it. When the output is not a
+   * terminal, such as in CI, it prints one line instead.
+   */
+  static progress(message: string): () => void {
+    if (!this.scopeEnabled('handoff') || !this.shouldEmit(1)) return () => {};
+    if (!process.stdout.isTTY || process.env.TERM === 'dumb' || this.isDebug() || this.activeSpinner) {
+      this.log(`${message}…`);
+      return () => {};
+    }
+    let frame = 0;
+    const text = () => `${chalk.cyan(SPINNER_FRAMES[frame % SPINNER_FRAMES.length])} ${message}…`;
+    process.stdout.write(text());
+    const timer = setInterval(() => {
+      frame++;
+      process.stdout.write(`\r${text()}`);
+    }, 80);
+    timer.unref();
+    const spinner = { text, timer };
+    this.activeSpinner = spinner;
+    return () => {
+      if (this.activeSpinner === spinner) this.endProgress();
+    };
+  }
+
+  /** Removes any spinner. For error handlers that cannot reach the function that `progress()` returned. */
+  static endProgress() {
+    if (!this.activeSpinner) return;
+    clearInterval(this.activeSpinner.timer);
+    this.activeSpinner = null;
+    process.stdout.write(CLEAR_LINE);
+  }
+
+  /** Prints one line of a tree below its heading. */
+  static listItem(
+    message: string,
+    { status, isLast, details = [] }: { status: 'success' | 'warning' | 'error'; isLast: boolean; details?: string[] }
+  ) {
+    if (!this.scopeEnabled('handoff') || !this.shouldEmit(1)) return;
+    const symbols = { success: chalk.green('✓'), warning: chalk.yellow('⚠'), error: chalk.red('✗') };
+    this.write('log', `${this.prefix('handoff')}${chalk.gray(isLast ? '└─' : '├─')} ${symbols[status]} ${message}`);
+    details.forEach((detail) => this.write('log', `${this.prefix('handoff')}${chalk.gray(isLast ? ' ' : '│')}    ${detail}`));
   }
 
   static log(message: string, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(1)) return;
-    console.log(`${this.basePrefix(scope)} ${message}`);
+    this.write('log', this.format(scope, message));
   }
 
-  /**
-   * Vite often passes strings that already contain ANSI; avoid wrapping those in chalk.cyan so colors stay correct.
-   */
   static info(message: string, scope: LogScope = 'handoff') {
-    if (!this.scopeEnabled(scope) || !this.shouldEmit(1)) return;
-    const body = scope === 'vite' ? message : chalk.cyan(message);
-    console.log(`${this.basePrefix(scope)} ${body}`);
+    this.log(message, scope);
   }
 
   static success(message: string, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(1)) return;
-    console.log(`${this.basePrefix(scope)} ${chalk.green(message)}`);
+    this.write('log', this.format(scope, message, chalk.green('✓')));
   }
 
   static warn(message: string, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(2)) return;
-    const body = scope === 'vite' ? message : chalk.yellow(message);
-    console.warn(`${this.basePrefix(scope)} ${body}`);
+    // Vite messages have their own colors.
+    this.write('warn', this.format(scope, scope === 'vite' ? message : chalk.yellow(message), chalk.yellow('⚠')));
   }
 
+  /** Prints the message of `error` after `message`. Its stack trace is printed only in debug output. */
   static error(message: string, error?: any, scope: LogScope = 'handoff') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(3)) return;
-    const body = scope === 'vite' ? message : chalk.red(message);
-    console.error(`${this.basePrefix(scope)} ${body}`);
-    if (error) {
-      console.error(error);
-    }
+    const cause = error ? (error instanceof Error ? error.message : String(error)) : '';
+    const text = cause ? `${message.replace(/:$/, '')}: ${cause}` : message;
+    this.write('error', this.format(scope, scope === 'vite' ? text : chalk.red(text), chalk.red('✗')));
+    if (error instanceof Error && error.stack) this.debug(error.stack, undefined, scope);
   }
 
-  static debug(message: string, data?: any) {
+  static debug(message: string, data?: any, scope: LogScope = 'handoff') {
     if (this.severityThreshold >= 99) return;
-    if (!this.scopeEnabled('handoff')) return;
-    const allowDebug = this.debugMode || this.severityThreshold === 0;
-    if (!allowDebug) return;
-    console.log(`${this.basePrefix('handoff')} ${chalk.gray(`[DEBUG] ${message}`)}`);
+    if (!this.scopeEnabled(scope) || !this.isDebug()) return;
+    this.write('log', this.format(scope, chalk.gray(message)));
     if (data) {
-      console.log(data);
+      this.write('log', data);
     }
   }
 
   /**
-   * Log one line from a child process with timestamp + scope tag. Child ANSI is preserved (no extra chalk on the line).
+   * Log one line from a child process. Child ANSI is preserved (no extra chalk on the line).
    */
   static childProcessLine(line: string, scope: LogScope = 'next') {
     if (!this.scopeEnabled(scope) || !this.shouldEmit(1)) return;
-    console.log(`${this.basePrefix(scope)} ${line}`);
-  }
-
-  /**
-   * Pipe stdout/stderr from a spawned child through {@link childProcessLine}. Use with
-   * `stdio: ['inherit' | 'ignore', 'pipe', 'pipe']`.
-   */
-  static pipeChildStreams(
-    stdout: NodeJS.ReadableStream | null,
-    stderr: NodeJS.ReadableStream | null,
-    scope: LogScope = 'next'
-  ) {
-    for (const stream of [stdout, stderr]) {
-      if (!stream) continue;
-      const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-      rl.on('line', (line) => {
-        this.childProcessLine(line, scope);
-      });
-    }
+    this.write('log', this.format(scope, line));
   }
 
   /** Forward a completed child-process buffer (e.g. from `spawn.sync` with stdio pipe) line-by-line. */

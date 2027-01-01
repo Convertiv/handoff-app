@@ -85,7 +85,12 @@ const getGenerator = (
   return generator;
 };
 
-const findComponentDocForEntry = (generatedDocs: GeneratedDocs, entry: string, handoff: any) => {
+// Docgen names a component by its export, so a default export is `default`, not its declared name.
+// Without a match among several components, return none rather than the wrong props.
+const selectByExport = (inFile: GeneratedDocs['components'], exportName: string) =>
+  inFile.find((component) => component.name === exportName) ?? (inFile.length === 1 ? inFile[0] : undefined);
+
+const findComponentDocForEntry = (generatedDocs: GeneratedDocs, entry: string, exportName: string, handoff: any) => {
   const normalizedEntryAbsolute = normalizePathForCompare(path.resolve(entry));
   const normalizedEntryRelative = normalizePathForCompare(path.relative(handoff.workingPath, normalizedEntryAbsolute));
   const entryBasename = path.basename(normalizedEntryAbsolute, path.extname(normalizedEntryAbsolute));
@@ -96,7 +101,7 @@ const findComponentDocForEntry = (generatedDocs: GeneratedDocs, entry: string, h
   });
 
   if (matchesByFile.length > 0) {
-    return matchesByFile[0];
+    return selectByExport(matchesByFile, exportName);
   }
 
   const matchesByName = generatedDocs.components.filter((component) => component.name === entryBasename);
@@ -168,12 +173,17 @@ export const toSlotMetadata = (prop: any): SlotMetadata => {
   return metadata;
 };
 
-const toPropertiesMap = (generatedDocs: GeneratedDocs, entry: string, handoff: any): { [key: string]: SlotMetadata } | null => {
+const toPropertiesMap = (
+  generatedDocs: GeneratedDocs,
+  entry: string,
+  exportName: string,
+  handoff: any
+): { [key: string]: SlotMetadata } | null => {
   if (!generatedDocs.components.length) {
     return null;
   }
 
-  const componentDoc = findComponentDocForEntry(generatedDocs, entry, handoff);
+  const componentDoc = findComponentDocForEntry(generatedDocs, entry, exportName, handoff);
   if (!componentDoc || !componentDoc.props?.length) {
     return null;
   }
@@ -191,14 +201,13 @@ export type ComponentDocSource = { file: string; exportName: string; workingPath
 
 const stripScriptExtension = (file: string): string => file.replace(/\.[cm]?[jt]sx?$/, '');
 
-// Docgen names a component by its export, so a default export is `default`, not the name a story uses.
 const findComponentDocBySource = (generatedDocs: GeneratedDocs, source: ComponentDocSource) => {
   const target = stripScriptExtension(path.resolve(source.file));
   const inFile = generatedDocs.components.filter((component) => {
     const file = stripScriptExtension(path.resolve(source.workingPath, component.sourceFile));
     return file === target || file === `${target}/index`;
   });
-  return inFile.find((component) => component.name === source.exportName) ?? (inFile.length === 1 ? inFile[0] : undefined);
+  return selectByExport(inFile, source.exportName);
 };
 
 /**
@@ -229,8 +238,9 @@ export const getPropertiesForComponentFromDocs = (
 export const getPropertiesFromGeneratedDocs = (
   generatedDocs: GeneratedDocs,
   entry: string,
-  handoff: any
-): { [key: string]: SlotMetadata } | null => toPropertiesMap(generatedDocs, entry, handoff);
+  handoff: any,
+  exportName = 'default'
+): { [key: string]: SlotMetadata } | null => toPropertiesMap(generatedDocs, entry, exportName, handoff);
 
 export const enrichPropertiesWithDocgen = (
   properties: { [key: string]: SlotMetadata } | null | undefined,

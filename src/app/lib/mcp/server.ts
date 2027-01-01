@@ -26,8 +26,8 @@ import type { McpPrincipal, McpTool } from './tool';
  * between calls.
  */
 
-/** Version of the MCP surface itself, reported in `initialize`. Bump when a tool contract changes. */
-export const MCP_SERVER_VERSION = '2.3.0';
+/** The `handoff-app` version that built this app. Clients see it in `initialize` and in the server card. */
+export const MCP_SERVER_VERSION = process.env.HANDOFF_APP_VERSION ?? '';
 
 const tools = [...componentTools, ...customPreviewTools, ...tokenTools, ...pageTools];
 

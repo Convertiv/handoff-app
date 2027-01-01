@@ -5,8 +5,7 @@ import React from 'react';
 import ReactDOMServer from 'react-dom/server';
 import { Plugin, normalizePath } from 'vite';
 import Handoff from '../..';
-import { Logger } from '../../utils/logger';
-import { enrichPropertiesWithDocgen, generateDocsArtifact, generatePropertiesFromDocgen, getPropertiesFromGeneratedDocs } from '../docgen';
+import { enrichPropertiesWithDocgen, generateDocsArtifact, getPropertiesFromGeneratedDocs } from '../docgen';
 import { SlotMetadata } from '../preview/component';
 import { TransformComponentTokensResult } from '../preview/types';
 import { buildAndEvaluateModule } from '../utils/module';
@@ -35,56 +34,22 @@ function selectComponentExport(moduleExports: Record<string, any>, exportName?: 
 }
 
 /**
- * Loads and processes component schema using hierarchical approach
- * @param componentData - Component transformation data
- * @param componentPath - Path to the component file
- * @param handoff - Handoff instance
- * @returns Tuple of [properties, component] or [null, null] if failed
+ * Reads the properties from the schema file, then from a schema that the component module exports, then
+ * from the generated docs. The first one found is used.
  */
-async function loadComponentSchemaAndModule(
+async function loadComponentProperties(
   componentData: TransformComponentTokensResult,
   componentPath: string,
-  handoff: Handoff
-): Promise<[{ [key: string]: SlotMetadata } | null, ReactComponent | null]> {
-  let properties: { [key: string]: SlotMetadata } | null = null;
-  let component: ReactComponent | null = null;
-
-  // Step 1: Handle separate schema file (if exists)
+  moduleExports: Record<string, any>,
+  handoff: Handoff,
+  generatedDocs: Awaited<ReturnType<typeof generateDocsArtifact>>
+): Promise<{ [key: string]: SlotMetadata } | null> {
   if (componentData.entries?.schema) {
-    const schemaPath = path.resolve(componentData.entries.schema);
-    properties = await loadSchemaFromFile(schemaPath, handoff);
+    return loadSchemaFromFile(path.resolve(componentData.entries.schema), handoff);
   }
-
-  // Step 2: Load component and handle component-embedded schema (only if no separate schema)
-  if (!componentData.entries?.schema) {
-    try {
-      const moduleExports = await buildAndEvaluateModule(componentPath, handoff);
-      component = selectComponentExport(moduleExports.exports, componentData.componentExport);
-
-      // Try to load schema from component exports
-      properties = await loadSchemaFromComponent(moduleExports.exports, handoff);
-
-      // If no schema found, use shared docgen fallback
-      if (!properties) {
-        properties = await generatePropertiesFromDocgen(componentPath, handoff);
-      }
-    } catch (error) {
-      Logger.warn(`Failed to load component file "${componentPath}": ${error}`);
-    }
-  }
-
-  // Step 3: Load component for rendering (if not already loaded)
-  if (!component) {
-    try {
-      const moduleExports = await buildAndEvaluateModule(componentPath, handoff);
-      component = selectComponentExport(moduleExports.exports, componentData.componentExport);
-    } catch (error) {
-      Logger.error(`Failed to load component for rendering "${componentPath}":`, error);
-      return [null, null];
-    }
-  }
-
-  return [properties, component];
+  const properties = await loadSchemaFromComponent(moduleExports, handoff);
+  if (properties || !generatedDocs) return properties;
+  return getPropertiesFromGeneratedDocs(generatedDocs, componentPath, handoff, componentData.componentExport);
 }
 
 /**
@@ -165,14 +130,15 @@ export function ssrRenderPlugin(
       const componentPath = path.resolve(componentData.entries.template);
       const componentSourceCode = fs.readFileSync(componentPath, 'utf8');
 
-      // Load component schema and module
-      const [schemaProperties, ReactComponent] = await loadComponentSchemaAndModule(componentData, componentPath, handoff);
-      const generatedDocs = await generateDocsArtifact(componentPath, handoff);
-
+      // Before the docs, because docgen also fails on a syntax error and would hide the cause.
+      const { exports: moduleExports } = await buildAndEvaluateModule(componentPath, handoff);
+      const ReactComponent = selectComponentExport(moduleExports, componentData.componentExport);
       if (!ReactComponent) {
-        Logger.error(`Failed to load React component for ${componentId}`);
-        return;
+        throw new Error(`${path.relative(handoff.workingPath, componentPath)} has no default export`);
       }
+
+      const generatedDocs = await generateDocsArtifact(componentPath, handoff);
+      const schemaProperties = await loadComponentProperties(componentData, componentPath, moduleExports, handoff, generatedDocs);
 
       // Apply schema properties if found
       if (schemaProperties) {
@@ -180,7 +146,7 @@ export function ssrRenderPlugin(
       }
 
       if (generatedDocs) {
-        const docgenProperties = getPropertiesFromGeneratedDocs(generatedDocs, componentPath, handoff);
+        const docgenProperties = getPropertiesFromGeneratedDocs(generatedDocs, componentPath, handoff, componentData.componentExport);
         componentData.properties = enrichPropertiesWithDocgen(componentData.properties, docgenProperties) || {};
         componentData.docgen = generatedDocs;
       }
@@ -198,12 +164,7 @@ export function ssrRenderPlugin(
         componentData.componentExport,
         declarationPath
       );
-      const clientBundleJs = await bundleClientSource(clientHydrationSource, handoff, componentId);
-      // The client artifact is a required reference for interactive React previews. If it cannot be
-      // built, do not emit preview HTML that points at a missing artifact.
-      if (!clientBundleJs) {
-        return;
-      }
+      const clientBundleJs = await bundleClientSource(clientHydrationSource, handoff);
 
       this.emitFile({
         type: 'asset',

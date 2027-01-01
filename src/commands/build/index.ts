@@ -1,7 +1,7 @@
 import { CommandModule } from 'yargs';
 import { DEFAULT_BUILD_TARGET, type BuildPackage, type BuildTarget } from '../../app-builder';
 import { SharedArgs } from '../types';
-import { createHandoff, getSharedOptions, runBuildCommand } from '../utils';
+import { createHandoff, getSharedOptions, logHeader, runBuildCommand } from '../utils';
 
 const BUILD_TARGETS: BuildTarget[] = ['static', 'registry'];
 const BUILD_PACKAGES: BuildPackage[] = ['standalone', 'vercel'];
@@ -40,8 +40,10 @@ const command: CommandModule<{}, BuildArgs> = {
       });
   },
   handler: async (args: BuildArgs) => {
+    const target = args.target ?? DEFAULT_BUILD_TARGET;
+    logHeader(args, args.package ? `${target}, ${args.package}` : target);
     const handoff = createHandoff(args);
-    await runBuildCommand(() => handoff.build(args.target ?? DEFAULT_BUILD_TARGET, args.skipComponents ?? false, args.package));
+    await runBuildCommand(() => handoff.build(target, args.skipComponents ?? false, args.package));
   },
 };
 

@@ -13,12 +13,14 @@ import fs from 'fs-extra';
 import path from 'path';
 import { Types as CoreTypes } from 'handoff-core';
 import Handoff from '../../index';
+import { formatCount } from '../../utils/duration';
 import { Logger } from '../../utils/logger';
 import { createRegistryClient, RegistryClientError } from '../client';
 import { resolvePathWithin } from '../path';
 import { isTokenSetId, mergeTokenSetsIntoDocument, type DerivedTokenSet } from '../tokens/sets';
 import type { TokenSetCheckoutPayload } from '../tokens/transfer';
-import { CheckoutError, reportPlannedWrites, resolveConnectionOrThrow } from './index';
+import { CheckoutError, resolveConnectionOrThrow } from './index';
+import { describePlannedWrites, logCheckedOutItems, logCheckoutHeading, logCheckoutSummary } from './report';
 
 /** Map a registry client error to an actionable checkout message. */
 const describeFetchFailure = (error: RegistryClientError, target: string, registryUrl: string): string => {
@@ -30,7 +32,7 @@ const describeFetchFailure = (error: RegistryClientError, target: string, regist
     case 'unauthorized':
       return `The registry rejected the access token (401). Run \`handoff-app login --url ${registryUrl}\` again, or replace the user-issued CI token.`;
     case 'forbidden':
-      return `The registry token does not have permission to checkout design tokens (403). Authorize a token with registry:read access.`;
+      return `The registry token does not have permission to check out design tokens (403). Authorize a token with registry:read access.`;
     default:
       return error.message;
   }
@@ -87,11 +89,12 @@ export const checkoutTokens = async (handoff: Handoff, selection?: string[]): Pr
     const summaries = await client.listTokenSets();
     ids = summaries.map((summary) => summary.id);
     if (ids.length === 0) {
-      Logger.info('No token sets are published to the registry; nothing to checkout.');
+      Logger.log('No token sets to check out');
       return;
     }
   }
 
+  logCheckoutHeading(handoff, 'token set', connection.url);
   const payloads: TokenSetCheckoutPayload[] = [];
   for (const id of ids) {
     if (!isTokenSetId(id)) {
@@ -136,15 +139,23 @@ export const checkoutTokens = async (handoff: Handoff, selection?: string[]): Pr
 
   const existingChanges = changed.filter((filePath) => fs.existsSync(filePath));
   if (handoff.dryRun) {
-    reportPlannedWrites(handoff, 'token sets', changed, existingChanges);
+    describePlannedWrites(handoff, changed, existingChanges).forEach((line) => Logger.log(`  ${line}`));
+  }
+  if (changed.length === 0) {
+    Logger.success(`${formatCount(ids.length, 'token set')} unchanged`);
+    return;
+  }
+  if (handoff.dryRun) {
+    logCheckoutSummary(handoff, ids.length, 'token set');
     return;
   }
   if (existingChanges.length > 0 && !handoff.force) {
     const proceed = await p.confirm({
-      message: `Checkout will overwrite ${existingChanges.length} changed local token file(s). Continue?`,
+      message: `Overwrite ${formatCount(existingChanges.length, 'local token file')}?`,
+      initialValue: false,
     });
     if (p.isCancel(proceed) || proceed !== true) {
-      Logger.info('Token checkout cancelled; no files were written.');
+      logCheckoutSummary(handoff, 0, 'token set', ids.length);
       return;
     }
   }
@@ -156,5 +167,6 @@ export const checkoutTokens = async (handoff: Handoff, selection?: string[]): Pr
     await fs.writeFile(write.absolutePath, write.content);
   }
 
-  Logger.success(`Checked out ${ids.length} token set(s) into ${tokensFilePath} (${artifactWrites.length} generated file(s) restored).`);
+  logCheckedOutItems(payloads.map((payload) => ({ id: payload.id, fileCount: payload.artifacts.length })));
+  logCheckoutSummary(handoff, ids.length, 'token set');
 };

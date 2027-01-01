@@ -13,11 +13,13 @@ import Handoff from '../../index';
 import type { TokenSetRecord } from '../../store/types';
 import { Logger } from '../../utils/logger';
 import { stableStringify } from '../../utils/stable-stringify';
+import { describeFailedItems } from '../failures';
 import { selectIds } from '../selection';
 import type { TokenSetSummary, TokenSetTransferArtifact, TokenSetTransferPackage } from '../tokens/transfer';
 import { describePublishError } from './errors';
-import { PublishError, publishedLabel, resolveTransport } from './index';
+import { PublishError, resolveTransport } from './index';
 import { createCurrentBuild, hashPathValues, sha256 } from './publish-build';
+import { describeContents, PublishReport } from './report';
 
 /**
  * Deterministic content hash for a token set: the key-order-independent record serialization plus the
@@ -61,7 +63,6 @@ export const publishTokens = async (handoff: Handoff, selection?: string[]): Pro
   const { client, url } = await resolveTransport(handoff);
 
   if (!handoff.skipBuild) {
-    Logger.info(selection ? `Building tokens to publish ${selection.map((id) => `"${id}"`).join(', ')}…` : 'Building tokens for publish…');
     await handoff.fetch();
   }
 
@@ -79,6 +80,11 @@ export const publishTokens = async (handoff: Handoff, selection?: string[]): Pro
   const selectedIds = new Set(selected);
   const targetSets = allSets.filter((set) => selectedIds.has(set.id));
 
+  if (targetSets.length === 0) {
+    Logger.log('No token sets to publish');
+    return;
+  }
+
   const packages = await Promise.all(targetSets.map((set) => buildTokenSetPackage(handoff, set)));
 
   // Without a registry there is nothing to compare against, so a dry run reports every set.
@@ -88,41 +94,28 @@ export const publishTokens = async (handoff: Handoff, selection?: string[]): Pro
       remote = await client.listTokenSets();
     } catch (error) {
       // If the summary listing fails we simply publish everything (the server still no-ops unchanged sets).
-      Logger.info('Could not read current registry token sets; publishing all selected sets.');
+      Logger.warn('Could not compare the token sets with the registry, so all of them are published');
     }
   }
   const remoteHashById = new Map(remote.map((entry) => [entry.id, entry.sourceHash]));
 
-  let published = 0;
-  let unchanged = 0;
-  const failed: { id: string; message: string }[] = [];
-
+  const report = new PublishReport({ noun: 'token set', ids: packages.map((pkg) => pkg.id), url, isDryRun: handoff.dryRun });
   for (const pkg of packages) {
     const remoteHash = remoteHashById.get(pkg.id);
     if (remoteHash && remoteHash === pkg.build.sourceHash) {
-      unchanged += 1;
-      Logger.info(`Unchanged: ${pkg.id}`);
+      report.unchanged();
       continue;
     }
     try {
       if (client) {
         await client.publishTokens(pkg);
       }
-      published += 1;
-      Logger.info(`${publishedLabel(handoff)}: ${pkg.id} (${pkg.artifacts.length} artifact(s))`);
+      report.published(pkg.id, describeContents(pkg.artifacts.length, 0));
     } catch (error) {
-      failed.push({ id: pkg.id, message: describePublishError(error, url, 'token set') });
+      report.failed(pkg.id, describePublishError(error, url, 'token set'));
     }
   }
 
-  Logger.success(
-    `Tokens publish complete — ${published} ${handoff.dryRun ? 'would be published' : 'published'}, ` +
-      `${unchanged} unchanged${failed.length ? `, ${failed.length} failed` : ''}.`
-  );
-  if (failed.length > 0) {
-    for (const failure of failed) {
-      Logger.error(`  - ${failure.id}: ${failure.message}`);
-    }
-    throw new PublishError(`${failed.length} token set(s) failed to publish.`);
-  }
+  const failed = report.finish();
+  if (failed.length > 0) throw new PublishError(describeFailedItems(failed, 'token set', 'publish'));
 };

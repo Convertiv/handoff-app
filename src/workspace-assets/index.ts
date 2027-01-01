@@ -6,6 +6,7 @@ import type Handoff from '..';
 import { zipAssets } from '../pipeline/archive';
 import { writeAssets, writeSvgSprite } from '../pipeline/documentation';
 import { getAPIPath } from '../transformers/preview/component/api';
+import { formatCount } from '../utils/duration';
 import { Logger } from '../utils/logger';
 import { resolveIconifySvg } from './iconify';
 import {
@@ -117,7 +118,6 @@ export const applyWorkspaceAssets = async (handoff: Handoff): Promise<void> => {
     if (createZipFiles && (tokensChanged || !fs.existsSync(zipPath))) await writeZip(next[collection], zipPath);
   }
 
-  Logger.success(
-    `Workspace assets: ${config?.icons ? `${icons.length} icon(s)` : 'no icon source'}, ${config?.logos ? `${logos.length} logo(s)` : 'no logo source'}.`
-  );
+  const counts = [config?.icons && formatCount(icons.length, 'icon'), config?.logos && formatCount(logos.length, 'logo')].filter(Boolean);
+  Logger.success(`Read ${counts.join(' and ')}`);
 };

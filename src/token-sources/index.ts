@@ -11,6 +11,7 @@ import type Handoff from '../index';
 import { resolveTokenSources } from '../config/token-sources';
 import { HandoffConfigError } from '../config/errors';
 import type { TokenSource } from '../types/config';
+import { formatCount } from '../utils/duration';
 import { Logger } from '../utils/logger';
 import { convertDtcg, type DtcgDocument, type LocalStyles } from './dtcg';
 import { mergeWorkspaceTokens } from './merge';
@@ -55,8 +56,8 @@ export const loadWorkspaceTokens = async (handoff: Handoff, sources = getTokenSo
     .map(([type, count]) => `${count} ${type}`)
     .join(', ');
   Logger.success(
-    `Read ${documents.length} token file(s): ${localStyles.color.length} colors, ${localStyles.typography.length} typography styles, ${localStyles.effect.length} effects.` +
-      (skippedTypes ? ` Not shown on a foundations page: ${skippedTypes}.` : '')
+    `Read ${formatCount(documents.length, 'token file')}: ${localStyles.color.length} colors, ${localStyles.typography.length} typography styles, ${localStyles.effect.length} effects` +
+      (skippedTypes ? `. Not shown on a foundations page: ${skippedTypes}` : '')
   );
   return localStyles;
 };

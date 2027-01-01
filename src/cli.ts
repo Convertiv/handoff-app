@@ -4,7 +4,9 @@ import { hideBin } from 'yargs/helpers';
 import yargs from 'yargs/yargs';
 import { commands } from './commands';
 import { HandoffConfigError } from './config';
+import { logBuildError } from './transformers/utils/build-errors';
 import { Logger } from './utils/logger';
+import { getPackageVersion } from './utils/version';
 
 class HandoffCliError extends Error {
   exitCode: number;
@@ -21,7 +23,7 @@ class HandoffCliError extends Error {
  * Show the help message
  */
 const showVersion = () => {
-  return 'Handoff App - 2.3.0';
+  return `Handoff App - ${getPackageVersion()}`;
 };
 
 /**
@@ -69,8 +71,14 @@ const run = async () => {
 };
 
 run().catch((error: unknown) => {
-  // User-facing failures are already reported above, so anything landing here is unexpected and
-  // keeps its stack trace.
+  Logger.endProgress();
+  // esbuild compiles the config files, so this is a syntax error in one of them.
+  if (Array.isArray((error as { errors?: unknown } | undefined)?.errors)) {
+    logBuildError('Config did not load', error, process.cwd());
+    process.exit(1);
+  }
+  // Other user-facing failures are already reported above, so anything landing here is unexpected
+  // and keeps its stack trace.
   console.error(error);
   process.exit(1);
 });

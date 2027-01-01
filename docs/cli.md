@@ -41,7 +41,7 @@ Every command except `init` accepts these options:
 | --- | --- |
 | `-c, --config <file>` | Load this config file, relative to the working directory, instead of `handoff.config.*` |
 | `--profile <name>` | Merge `handoff.config.<name>.*` onto the base config, and use the registry login of this profile. Has priority over `HANDOFF_PROFILE`. |
-| `-d, --debug` | Show debug logs |
+| `-d, --debug` | Show debug logs: stack traces, details of each component build, every request to the dev server, and the time and source of every line |
 | `-f, --force` | Force the action. The effect depends on the command. |
 | `--help` | Show the help of the command |
 
@@ -133,8 +133,12 @@ Builds the documentation.
 
 If a component does not build, or its declaration does not load, the build
 continues with the other components. It then stops before the documentation
-application and exits with code 1. The log shows each error and the list of
-items that failed.
+application and exits with code 1. The same applies to a pattern when none of
+its components can be used. The log shows each error and the list of items that
+failed.
+
+If only some components of a pattern are missing, the pattern builds with a
+warning.
 
 ### build:app
 
@@ -290,7 +294,8 @@ declared files and the other files in its directory that its last build read.
 Such a file outside every catalog item directory is skipped with a warning. A
 component that does not build is not published, and neither is a pattern that
 composes it. The other items are published, and the command then exits with
-code 1. A publish of every item also fails on a declaration that does not load.
+code 1. The same applies to a pattern when none of its components can be used.
+A publish of every item also fails on a declaration that does not load.
 
 | Option | Description |
 | --- | --- |

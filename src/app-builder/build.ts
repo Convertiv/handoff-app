@@ -1,8 +1,9 @@
-import * as p from '@clack/prompts';
 import { nodeFileTrace } from '@vercel/nft';
 import spawn from 'cross-spawn';
 import fs from 'fs-extra';
 import path from 'path';
+import readline from 'readline';
+import { stripVTControlCharacters } from 'util';
 import Handoff from '..';
 import { resolveAiFromConfig, type AiSettings } from '../ai/connections';
 import { isMcpEnabled, resolveAnonymousAccess } from '../config';
@@ -16,7 +17,9 @@ import processComponents from '../transformers/preview/component/builder';
 import { buildMainCss } from '../transformers/preview/component/css';
 import { buildMainJS } from '../transformers/preview/component/javascript';
 import type { RuntimeMode } from '../types/config';
+import { formatDurationMs } from '../utils/duration';
 import { Logger } from '../utils/logger';
+import { getPackageVersion } from '../utils/version';
 import { generateTokensApi, persistClientConfig } from './client-config';
 import { ScreenBuildError } from '../screens/build/check';
 import { SCREENS_GENERATED_FILES } from '../screens/build/generate';
@@ -119,8 +122,8 @@ const assertStaticBuildAllowed = (handoff: Handoff): void => {
  * Captured output is replayed only when the child fails so compiler diagnostics remain available.
  */
 const runNextBuild = async (appPath: string, target: BuildTarget, errorLabel: string): Promise<void> => {
-  const spinner = p.spinner();
-  spinner.start('Building Next.js app...');
+  const startedAtMs = Date.now();
+  const endProgress = Logger.progress('Building app');
 
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
@@ -145,14 +148,14 @@ const runNextBuild = async (appPath: string, target: BuildTarget, errorLabel: st
       if (settled) return;
       settled = true;
 
-      spinner.stop('Next.js app build failed');
+      endProgress();
       Logger.childProcessBuffer(Buffer.concat(stdout));
       Logger.childProcessBuffer(Buffer.concat(stderr));
-      reject(new Error(message));
+      reject(new HandoffBuildError(message));
     };
 
     buildProcess.once('error', (error) => {
-      fail(`${errorLabel} failed to start\nSpawn error: ${error.message}`);
+      fail(`${errorLabel} did not start: ${error.message}`);
     });
 
     buildProcess.once('close', (code, signal) => {
@@ -160,15 +163,114 @@ const runNextBuild = async (appPath: string, target: BuildTarget, errorLabel: st
 
       if (code === 0) {
         settled = true;
-        spinner.stop('Next.js app built successfully');
+        endProgress();
+        Logger.success(`Built app in ${formatDurationMs(Date.now() - startedAtMs)}`);
         resolve();
         return;
       }
 
-      const reason = signal ? ` because it was terminated by signal ${signal}` : ` with exit code ${code}`;
+      const reason = signal ? ` (${signal})` : ` (exit code ${code})`;
       fail(`${errorLabel} failed${reason}`);
     });
   });
+};
+
+/** Startup lines of `next dev` that are hidden. `runNextDev` prints its own. */
+const NEXT_BANNER = /^\s*(▲ Next\.js|- (Local|Network|Environments|Experiments)\b|[✓✔] Starting|$)/;
+/** An entry of the "Experiments" list. It has more indent than a status line. */
+const NEXT_EXPERIMENT = /^\s{3,}[✓⨯·]\s/;
+
+/** Lines that need no action. API and MCP clients expect some 4xx replies, so only a missing page counts as a problem. */
+const isRoutineNextLine = (text: string, basePath: string): boolean => {
+  if (/^○ Compiling |^✓ Compiled \/_error /.test(text)) return true;
+  const request = text.match(/^[A-Z]+ (\/\S*) (\d{3}) in /);
+  if (!request) return false;
+  const status = Number(request[2]);
+  const route = request[1].slice(basePath.length);
+  const isPage = !/^\/(api|\.well-known|_next)(\/|$)/.test(route);
+  return status < 500 && !(status === 404 && isPage);
+};
+
+const logNextLine = (line: string, basePath: string): void => {
+  const text = stripVTControlCharacters(line).trim();
+  if (!text) return;
+  const [, symbol, message] = text.match(/^([✓⚠⨯])\s+(.*)$/) ?? [];
+  if (isRoutineNextLine(text, basePath)) Logger.debug(text, undefined, 'next');
+  else if (symbol === '✓') Logger.success(message, 'next');
+  else if (symbol === '⚠') Logger.warn(message, 'next');
+  else if (symbol === '⨯') Logger.error(message, undefined, 'next');
+  else Logger.childProcessLine(line.replace(/^ /, ''));
+};
+
+/**
+ * Run `next dev` until it exits. Prints the URLs in place of the Next.js banner, and hides routine
+ * requests. Rejects when the server fails.
+ */
+const runNextDev = (handoff: Handoff, appPath: string): Promise<void> => {
+  const port = handoff.config.app.ports?.app ?? 3000;
+  const basePath = handoff.config.app.base_path ?? '';
+  const urls: { local: string; network?: string } = { local: `http://localhost:${port}` };
+  let isReady = false;
+
+  const onLine = (line: string): void => {
+    const text = stripVTControlCharacters(line);
+    if (isReady) {
+      logNextLine(line, basePath);
+      return;
+    }
+    const url = text.match(/- (Local|Network):\s+(\S+)/);
+    if (url) urls[url[1] === 'Local' ? 'local' : 'network'] = url[2];
+    if (/[✓✔] Ready in/.test(text)) {
+      isReady = true;
+      Logger.endProgress();
+      Logger.success(`Ready in ${formatDurationMs(process.uptime() * 1000)}`);
+      Logger.log('');
+      Logger.log(`  Local    ${urls.local}${basePath}`);
+      if (urls.network) Logger.log(`  Network  ${urls.network}${basePath}`);
+      Logger.log('');
+      Logger.showTime();
+    } else if (NEXT_BANNER.test(text) || NEXT_EXPERIMENT.test(text)) {
+      Logger.debug(text, undefined, 'next');
+    } else {
+      Logger.childProcessLine(line);
+    }
+  };
+
+  const nextProcess = spawn('npx', ['next', 'dev', '--turbopack', '--port', String(port)], {
+    cwd: appPath,
+    stdio: ['inherit', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      NODE_ENV: 'development',
+      // Workspace dev is never a static export, even if a static target leaked into the environment.
+      HANDOFF_BUILD_TARGET: '',
+    },
+  });
+  for (const stream of [nextProcess.stdout, nextProcess.stderr]) {
+    if (stream) readline.createInterface({ input: stream, crlfDelay: Infinity }).on('line', onLine);
+  }
+
+  return new Promise<void>((resolve, reject) => {
+    nextProcess.once('error', (error) => {
+      Logger.endProgress();
+      reject(new HandoffBuildError(`Next.js did not start: ${error.message}`));
+    });
+    nextProcess.once('close', (code, signal) => {
+      Logger.endProgress();
+      if (code === 0 || signal === 'SIGINT' || signal === 'SIGTERM') resolve();
+      else reject(new HandoffBuildError(`Next.js stopped (${signal ?? `exit code ${code}`})`));
+    });
+  });
+};
+
+const MIGRATE_COMMAND = 'handoff-app db:migrate';
+
+/** Prints the output directory and the commands to run next. */
+const logOutput = (handoff: Handoff, outputPath: string, nextSteps: Record<string, string> = {}): void => {
+  const rows = Object.entries({ Output: path.relative(handoff.workingPath, outputPath), ...nextSteps });
+  const width = Math.max(...rows.map(([label]) => label.length)) + 2;
+  Logger.log('');
+  for (const [label, value] of rows) Logger.log(`${`${label}:`.padEnd(width)}${value}`);
 };
 
 /** Fixed names, not project ids, so deploy paths are the same on every machine. */
@@ -282,7 +384,7 @@ const initializeProjectApp = async (handoff: Handoff, options: InitializeProject
   const destPath = path.resolve(appPath, 'css', 'theme.css');
   if (fs.existsSync(customThemePath)) {
     await fs.copy(customThemePath, destPath, { overwrite: true });
-    Logger.success(`Custom theme.css loaded`);
+    Logger.debug('Using theme.css');
   } else {
     // create a empty theme.css file
     await fs.writeFile(destPath, '');
@@ -343,6 +445,7 @@ const initializeProjectApp = async (handoff: Handoff, options: InitializeProject
     '%HANDOFF_WEBSOCKET_PORT%': escapedWebsocketPort,
     '%HANDOFF_RUNTIME_MODE%': escapedRuntimeMode,
     '%HANDOFF_MCP_ENABLED%': escapedMcpEnabled,
+    '%HANDOFF_APP_VERSION%': getPackageVersion(),
     '%HANDOFF_ANONYMOUS_ACCESS%': escapedAnonymousAccess,
     '%HANDOFF_REGISTRY_DRIVER%': escapedRegistryDriver,
     '%HANDOFF_REGISTRY_DATABASE_URL_ENV%': escapedDatabaseUrlEnv,
@@ -419,7 +522,7 @@ const buildApp = async (
   // Build components, then patterns (patterns depend on component output)
   if (!skipComponents) {
     await buildComponents(handoff);
-    await buildPatterns(handoff);
+    await buildPatterns(handoff, { listBuilt: true, failOnError: true });
   }
 
   // Prepare app
@@ -444,12 +547,14 @@ const buildApp = async (
   // constraint; `standalone` keeps writing the `out/static` export.
   if (resolvedPackage === 'vercel') {
     await writeStaticVercelOutput(handoff, exportDir);
+    logOutput(handoff, getVercelOutputPath(handoff));
     return;
   }
 
   const output = getStaticBuildOutputPath(handoff);
   await fs.remove(output);
   await fs.copy(exportDir, output);
+  logOutput(handoff, output);
 };
 
 /**
@@ -832,7 +937,7 @@ const buildRegistryApp = async (handoff: Handoff, buildPackage: BuildPackage = '
   // a workspace project can produce a registry app without flipping its own runtime mode.
   const sourceMode = handoff.config?.runtime?.mode ?? 'workspace';
   if (sourceMode !== 'registry') {
-    Logger.info(`Source runtime.mode is "${sourceMode}"; forcing "registry" mode in the packaged registry app.`);
+    Logger.debug(`Building in registry mode. The config sets runtime.mode to "${sourceMode}".`);
   }
 
   // The driver stays single-sourced from config (never flipped by the package flag), so build and
@@ -842,10 +947,8 @@ const buildRegistryApp = async (handoff: Handoff, buildPackage: BuildPackage = '
   // validated — it is guidance only and never fails the build.
   if (buildPackage === 'vercel' && resolveRegistryDriver(handoff.config) === 'pg') {
     Logger.warn(
-      'Registry Vercel build uses the "pg" driver (standard TCP connections), which pools poorly on ' +
-        'serverless and can exhaust the database connection limit. Point DATABASE_URL at a pooled endpoint ' +
-        '(PgBouncer / transaction pooling), or set runtime.registry.database.driver: "neon" for a ' +
-        'serverless-native HTTP/WebSocket driver. The build will continue.'
+      `The "pg" driver can run out of database connections on Vercel. Use a pooled connection in ${resolveDatabaseUrlEnv(handoff.config)}, ` +
+        'or set runtime.registry.database.driver to "neon".'
     );
   }
 
@@ -889,6 +992,7 @@ const buildRegistryApp = async (handoff: Handoff, buildPackage: BuildPackage = '
   // the same traced standalone bundle; they differ only in where it lands and how it is wrapped.
   if (buildPackage === 'vercel') {
     await writeRegistryVercelOutput(handoff, { appPath, standaloneRoot, assembleStandalone: assembleRegistryStandalone });
+    logOutput(handoff, getVercelOutputPath(handoff), { Migrate: MIGRATE_COMMAND });
     return;
   }
 
@@ -912,7 +1016,10 @@ const buildRegistryApp = async (handoff: Handoff, buildPackage: BuildPackage = '
     resolveAssetStorageFromConfig(handoff.config)
   );
 
-  Logger.success(`Packaged registry app at ${output} (start: \`node ${entryRelativePath}\`, migrate: \`handoff-app db:migrate\`).`);
+  logOutput(handoff, output, {
+    Migrate: MIGRATE_COMMAND,
+    Start: `node ${path.relative(handoff.workingPath, serverEntry)}`,
+  });
 };
 
 /**
@@ -927,11 +1034,13 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
   await applyWorkspaceAssets(handoff);
   await buildMainJS(handoff);
   await buildMainCss(handoff);
-  await processComponents(handoff);
+  await processComponents(handoff, undefined, undefined, { listBuilt: true });
 
   // Build patterns after components are ready
-  await buildPatterns(handoff);
+  await buildPatterns(handoff, { listBuilt: true });
 
+  // `runNextDev` ends the progress when the server is ready.
+  Logger.progress('Starting app');
   const appPath = await initializeProjectApp(handoff);
 
   // Persist client configuration
@@ -950,35 +1059,13 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
     // create empty directory
     await fs.ensureDir(moduleOutput);
   }
-  Logger.info(`Starting Next.js dev server (Turbopack) at http://${hostname}:${port}…`);
-
-  const nextProcess = spawn('npx', ['next', 'dev', '--turbopack', '--port', String(port)], {
-    cwd: appPath,
-    stdio: ['inherit', 'pipe', 'pipe'],
-    env: {
-      ...process.env,
-      NODE_ENV: 'development',
-      // Workspace dev is never a static export, even if a static target leaked into the environment.
-      HANDOFF_BUILD_TARGET: '',
-    },
-  });
-  Logger.pipeChildStreams(nextProcess.stdout, nextProcess.stderr);
-
-  nextProcess.on('error', (error) => {
-    Logger.error(`Next.js dev process failed to start: ${error}`);
-    process.exit(1);
-  });
-
-  nextProcess.on('close', (code, signal) => {
-    if (code === 0) {
-      Logger.success(`Next.js dev process exited normally`);
-    } else if (signal) {
-      Logger.warn(`Next.js dev process stopped (${signal})`);
-    } else {
-      Logger.error(`Next.js dev process exited with code ${code}`);
+  void runNextDev(handoff, appPath).then(
+    () => process.exit(0),
+    (error) => {
+      Logger.error(error.message);
+      process.exit(1);
     }
-    process.exit(code ?? 1);
-  });
+  );
 
   const wss = await createWebSocketServer(handoff.config.app.ports?.websocket ?? 3001);
 
@@ -1012,6 +1099,7 @@ export const watchApp = async (handoff: Handoff): Promise<void> => {
 export const devApp = async (handoff: Handoff): Promise<void> => {
   await syncWorkspaceTokens(handoff);
   await applyWorkspaceAssets(handoff);
+  Logger.progress('Starting app');
   // Prepare app
   const appPath = await initializeProjectApp(handoff);
 
@@ -1024,30 +1112,7 @@ export const devApp = async (handoff: Handoff): Promise<void> => {
   // Persist client configuration
   await persistClientConfig(handoff);
 
-  const devPort = handoff.config.app.ports?.app ?? 3000;
-  Logger.info(`Starting Next.js dev server (Turbopack) on port ${devPort}…`);
-
-  const devResult = spawn.sync('npx', ['next', 'dev', '--turbopack', '--port', String(devPort)], {
-    cwd: appPath,
-    stdio: ['inherit', 'pipe', 'pipe'],
-    env: {
-      ...process.env,
-      NODE_ENV: 'development',
-      // Workspace dev is never a static export, even if a static target leaked into the environment.
-      HANDOFF_BUILD_TARGET: '',
-    },
-  });
-
-  Logger.childProcessBuffer(devResult.stdout);
-  Logger.childProcessBuffer(devResult.stderr);
-
-  if (devResult.status !== 0) {
-    let errorMsg = `Next.js dev failed with exit code ${devResult.status}`;
-    if (devResult.error) {
-      errorMsg += `\nSpawn error: ${devResult.error.message}`;
-    }
-    throw new Error(errorMsg);
-  }
+  await runNextDev(handoff, appPath);
 };
 
 export default buildApp;

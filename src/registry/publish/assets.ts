@@ -9,13 +9,16 @@
 
 import Handoff from '../../index';
 import type { AssetMetadata } from '../../store/types';
+import { formatCount } from '../../utils/duration';
 import { Logger } from '../../utils/logger';
 import { ASSET_COLLECTIONS, isAssetCollection, type AssetCollection } from '../assets/sets';
 import type { AssetCollectionSummary, AssetCollectionTransferPackage, AssetManifestEntry } from '../assets/transfer';
+import { describeFailedItems } from '../failures';
 import { selectIds } from '../selection';
 import { describePublishError } from './errors';
-import { PublishError, publishedLabel, resolveTransport } from './index';
+import { PublishError, resolveTransport } from './index';
 import { createCurrentBuild, hashPathValues } from './publish-build';
+import { PublishReport } from './report';
 
 /**
  * Deterministic collection hash over the path-sorted `(path, contentHash)` manifest. Order-
@@ -38,8 +41,7 @@ const toManifestEntry = (asset: AssetMetadata): AssetManifestEntry => ({
 /**
  * Publish all discovered asset collections, or a single collection when `collection` is given. Runs a
  * fresh build, skips collections whose content is unchanged on the registry, uploads only missing
- * blobs, and finalizes each manifest atomically. Reports published/unchanged/uploaded/failed counts;
- * throws at the end if any collection failed.
+ * blobs, and finalizes each manifest atomically. Throws at the end if any collection failed.
  */
 export const publishAssets = async (handoff: Handoff, selection?: string[]): Promise<void> => {
   const { client, url } = await resolveTransport(handoff);
@@ -52,12 +54,20 @@ export const publishAssets = async (handoff: Handoff, selection?: string[]): Pro
   }
 
   if (!handoff.skipBuild) {
-    Logger.info(selection ? `Building assets to publish ${selection.join(', ')}…` : 'Building assets for publish…');
     await handoff.fetch();
   }
 
   const available = (await handoff.store.assets.listCollections()).filter(isAssetCollection);
-  const targets = selectIds(available, selection).selected as AssetCollection[];
+  const selected = selectIds(available, selection).selected as AssetCollection[];
+  const manifests = new Map<AssetCollection, AssetMetadata[]>();
+  for (const collection of selected) {
+    const manifest = await handoff.store.assets.listAssets(collection);
+    if (manifest.length > 0) manifests.set(collection, manifest);
+  }
+  if (manifests.size === 0) {
+    Logger.log('No assets to publish');
+    return;
+  }
 
   // Without a registry there is nothing to compare against, so a dry run reports every collection.
   let remote: AssetCollectionSummary[] = [];
@@ -65,27 +75,16 @@ export const publishAssets = async (handoff: Handoff, selection?: string[]): Pro
     try {
       remote = await client.listAssetCollections();
     } catch {
-      Logger.info('Could not read current registry asset collections; publishing all selected collections.');
+      Logger.warn('Could not compare the asset collections with the registry, so all of them are published');
     }
   }
   const remoteHashByCollection = new Map(remote.map((entry) => [entry.collection, entry.sourceHash]));
 
-  let published = 0;
-  let unchanged = 0;
-  let uploaded = 0;
-  const failed: { collection: string; message: string }[] = [];
-
-  for (const col of targets) {
-    const manifest = await handoff.store.assets.listAssets(col);
-    if (manifest.length === 0) {
-      Logger.info(`Skipping empty collection: ${col}`);
-      continue;
-    }
-
+  const report = new PublishReport({ noun: 'asset collection', ids: [...manifests.keys()], url, isDryRun: handoff.dryRun });
+  for (const [col, manifest] of manifests) {
     const sourceHash = hashCollection(manifest);
     if (remoteHashByCollection.get(col) === sourceHash) {
-      unchanged += 1;
-      Logger.info(`Unchanged: ${col}`);
+      report.unchanged();
       continue;
     }
 
@@ -106,7 +105,6 @@ export const publishAssets = async (handoff: Handoff, selection?: string[]): Pro
             throw new Error(`Could not read bytes for asset "${asset.path}" in collection "${col}".`);
           }
           await client.uploadAssetBlob(hash, content.contentType, content.body);
-          uploaded += 1;
         }
 
         const pkg: AssetCollectionTransferPackage = {
@@ -116,24 +114,13 @@ export const publishAssets = async (handoff: Handoff, selection?: string[]): Pro
         };
         await client.publishAssetManifest(pkg);
       }
-      published += 1;
-      Logger.info(`${publishedLabel(handoff)}: ${col} (${manifest.length} asset(s), ${missing.length} new blob(s))`);
+      // Without a registry, which files are new is unknown.
+      report.published(col, `${formatCount(manifest.length, 'file')}${client ? `, ${missing.length} uploaded` : ''}`);
     } catch (error) {
-      failed.push({
-        collection: col,
-        message: describePublishError(error, url, 'asset collection'),
-      });
+      report.failed(col, describePublishError(error, url, 'asset collection'));
     }
   }
 
-  Logger.success(
-    `Assets publish complete: ${published} ${handoff.dryRun ? 'would be published' : 'published'}, ` +
-      `${unchanged} unchanged, ${uploaded} blob(s) uploaded${failed.length ? `, ${failed.length} failed` : ''}.`
-  );
-  if (failed.length > 0) {
-    for (const failure of failed) {
-      Logger.error(`  - ${failure.collection}: ${failure.message}`);
-    }
-    throw new PublishError(`${failed.length} asset collection(s) failed to publish.`);
-  }
+  const failed = report.finish();
+  if (failed.length > 0) throw new PublishError(describeFailedItems(failed, 'asset collection', 'publish'));
 };

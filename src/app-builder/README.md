@@ -9,9 +9,9 @@ Builds and runs the Next.js documentation app from runtime config + generated pr
    - Check the declared screens and generate their files (see `src/screens/README.md`). A screen problem stops the build.
 
 2. **Build component artifacts**
-   - Production: `buildComponents` + `buildPatterns`, with `failOnError`. After building every component, `processComponents` throws `ComponentBuildError` for the components that failed and the declarations that did not load (`runtimeConfig.invalidDeclarations`). The build stops before `next build`.
-   - Publish: a bulk build catches the error, skips the failed items and the patterns that compose them, publishes the rest, and exits non-zero.
-   - Watch mode: `processComponents(handoff)` without `failOnError`. A failure is logged and the watchers keep running.
+   - Production: `buildComponents` + `buildPatterns`, with `failOnError`. After building every component, `processComponents` throws `ComponentBuildError` for the components that failed and the declarations that did not load (`runtimeConfig.invalidDeclarations`). `processPatterns` throws `PatternBuildError` for the patterns that were not built. The build stops before `next build`.
+   - Publish: a bulk build catches these errors, skips the failed items and the patterns that compose them, publishes the rest, and exits non-zero.
+   - Watch mode: `processComponents(handoff)` without `failOnError`. An error is logged once, with the components it affects. The watchers keep running.
    - Every full component build uses the build cache to skip unchanged components (see `src/cache`).
 
 3. **Build global bundles**
@@ -19,7 +19,7 @@ Builds and runs the Next.js documentation app from runtime config + generated pr
 
 4. **Run/watch**
    - Production: run `next build` and publish static output.
-   - Watch: run `next dev` + WebSocket + chokidar watchers.
+   - Watch: run `next dev` + WebSocket + chokidar watchers. `runNextDev()` prints the URLs in place of the Next.js banner. It hides routine requests and compile steps unless `--debug` is set.
 
 5. **Incremental rebuild behavior** (`watchers.ts`)
    - Source entry change (or a file in a `templates` entry directory) -> targeted component segment rebuild.

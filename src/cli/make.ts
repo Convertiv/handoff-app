@@ -96,7 +96,7 @@ export const makeComponent = async (handoff: Handoff, name: string) => {
     initialValue: false,
   });
   if (writeJSFile === true) {
-    Logger.success(`Writing ${name}.js.\n`);
+    Logger.info(`Writing ${name}.js`);
     const jsPath = path.resolve(templatePath, 'template.js');
     const jsTemplate = fs.readFileSync(jsPath, 'utf8');
     fs.writeFileSync(path.resolve(workingPath, `${name}.js`), jsTemplate);
@@ -107,7 +107,7 @@ export const makeComponent = async (handoff: Handoff, name: string) => {
     initialValue: false,
   });
   if (writeSassFile === true) {
-    Logger.success(`Writing ${name}.scss.\n`);
+    Logger.info(`Writing ${name}.scss`);
     const scssPath = path.resolve(templatePath, 'template.scss');
     const scssTemplate = fs.readFileSync(scssPath, 'utf8');
     fs.writeFileSync(path.resolve(workingPath, `${name}.scss`), scssTemplate);

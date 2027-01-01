@@ -15,6 +15,7 @@
  */
 
 import * as p from '@clack/prompts';
+import chalk from 'chalk';
 import fs from 'fs-extra';
 import { transformSync } from 'esbuild';
 import { startCase } from 'lodash';
@@ -35,13 +36,16 @@ import {
 import { isComponentDirectory, resolveComponentDeclaration } from '../../config/runtime';
 import Handoff from '../../index';
 import type { DeclarationFormat } from '../../types/config';
+import { formatCount } from '../../utils/duration';
 import { Logger } from '../../utils/logger';
 import { arePathsEqual } from '../../utils/path';
 import { createRegistryClient, type RegistryClient, RegistryClientError } from '../client';
 import { loginCommandHint, resolveAuthenticatedRegistryConnection, unusedLoginNote } from '../connection';
+import { describeFailedItems, logItemFailures } from '../failures';
 import { isSafePathSegment, isSafeRelativePath, isWorkspaceRelativePath, resolvePathWithin } from '../path';
 import { quoteIds, selectIds, splitCatalogIds } from '../selection';
 import type { CheckoutPayload, TransferEntityKind, TransferFile } from '../transfer';
+import { describePlannedWrites, logCheckoutHeading, logCheckoutSummary } from './report';
 
 /** A connected-workspace configuration or precondition failure surfaced to the CLI. */
 export class CheckoutError extends Error {
@@ -77,7 +81,7 @@ export const resolveConnectionOrThrow = async (handoff: Handoff) => {
   if (!connection.url) {
     throw new CheckoutError(
       `No registry is configured. Run \`${loginCommandHint(connection)}\`, set runtime.registryConnection.url, ` +
-        `or set the "${connection.urlEnv}" environment variable to the base URL of the registry to checkout from.`
+        `or set the "${connection.urlEnv}" environment variable to the base URL of the registry to check out from.`
     );
   }
   if (!connection.accessToken) {
@@ -99,7 +103,7 @@ const describeFetchFailure = (error: RegistryClientError, kind: TransferEntityKi
     case 'unauthorized':
       return `The registry rejected the access token (401). Run \`handoff-app login --url ${registryUrl}\` again, or replace the user-issued CI token.`;
     case 'forbidden':
-      return `The registry token does not have permission to checkout this content (403). Authorize a token with registry:read access.`;
+      return `The registry token does not have permission to check out this content (403). Authorize a token with registry:read access.`;
     default:
       return error.message;
   }
@@ -127,7 +131,7 @@ const resolveTargetDir = async (
   }
 
   if (!isWorkspaceRelativePath(sourceDir)) {
-    throw new CheckoutError(`The registry has no valid source directory for ${kind} "${id}". Republish it, then checkout again.`);
+    throw new CheckoutError(`The registry has no valid source directory for ${kind} "${id}". Republish it, then check it out again.`);
   }
   const dir = path.resolve(handoff.workingPath, sourceDir);
   return { dir, isInCatalog: isInCatalog(handoff, dir) };
@@ -137,9 +141,11 @@ const resolveTargetDir = async (
 const confirmLocation = async (handoff: Handoff, kind: TransferEntityKind, id: string, dir: string): Promise<boolean> => {
   const relative = path.relative(handoff.workingPath, dir) || '.';
   if (handoff.force) {
+    const parent = path.dirname(relative);
     throw new CheckoutError(
-      `The registry places ${kind} "${id}" at ${relative}, which is outside catalog.include. ` +
-        `Add "${relative}" or its parent directory to catalog.include, or run checkout without --force to accept the location.`
+      // Names the parent directory, so that items placed side by side share one message.
+      `The registry places it in ${parent}, which is outside catalog.include. ` +
+        `Add "${parent}" to catalog.include, or run checkout without --force to accept the location.`
     );
   }
   const proceed = await p.confirm({
@@ -666,13 +672,13 @@ const synthesizeDeclaration = (kind: TransferEntityKind, item: Record<string, un
  * `--force` (or when nothing would be overwritten) it proceeds without prompting; otherwise it asks
  * for explicit confirmation and treats a cancel/decline as an abort.
  */
-const confirmOverwrite = async (handoff: Handoff, conflicts: string[]): Promise<boolean> => {
+const confirmOverwrite = async (handoff: Handoff, id: string, conflicts: string[]): Promise<boolean> => {
   if (conflicts.length === 0 || handoff.force) {
     return true;
   }
-  const relative = conflicts.map((file) => `  - ${path.relative(handoff.workingPath, file)}`).join('\n');
+  const relative = conflicts.map((file) => `  ${path.relative(handoff.workingPath, file)}`).join('\n');
   const proceed = await p.confirm({
-    message: `Checkout will overwrite ${conflicts.length} existing local file(s):\n${relative}\nOverwrite?`,
+    message: `Overwrite ${formatCount(conflicts.length, 'local file')} of ${id}?\n${relative}`,
     initialValue: false,
   });
   return !p.isCancel(proceed) && proceed === true;
@@ -689,19 +695,14 @@ const writeSourceFile = async (targetDir: string, file: TransferFile): Promise<s
   return absolutePath;
 };
 
-/**
- * Report the files a checkout would create or replace, and write nothing. Called once the real
- * checkout has computed its targets but before it prompts or writes, so a dry run exercises the same
- * path resolution and conflict detection as the real thing. Shared by the entity, page, token and
- * asset checkout paths.
- */
-export const reportPlannedWrites = (handoff: Handoff, label: string, targets: string[], conflicts: string[]): void => {
-  const conflicting = new Set(conflicts);
-  Logger.info(`Would checkout ${label} (${targets.length} file(s)):`);
-  for (const target of targets) {
-    const relative = path.relative(handoff.workingPath, target) || target;
-    Logger.info(`  ${conflicting.has(target) ? 'overwrite' : 'create'}: ${relative}`);
-  }
+type CheckoutResult = {
+  /** Where the item was written, or would be on a dry run, relative to the working directory. */
+  destination: string;
+  isCancelled?: boolean;
+  /** Set on a dry run only. One line per file. */
+  plannedWrites?: string[];
+  /** The build does not load the item, because its directory is not in `catalog.include`. */
+  isOutsideCatalog?: boolean;
 };
 
 /**
@@ -709,7 +710,7 @@ export const reportPlannedWrites = (handoff: Handoff, label: string, targets: st
  * `<workingPath>/pages/`. Unlike components/patterns there is no declaration to synthesize — the
  * markdown file is itself the authored source — so the page round-trips byte-for-byte.
  */
-const checkoutPage = async (handoff: Handoff, id: string, payload: CheckoutPayload): Promise<void> => {
+const checkoutPage = async (handoff: Handoff, id: string, payload: CheckoutPayload): Promise<CheckoutResult> => {
   const pagesRoot = path.resolve(handoff.workingPath, PAGES_DIR);
   const targets = payload.files.map((file) => {
     const target = resolvePathWithin(pagesRoot, file.path);
@@ -719,20 +720,14 @@ const checkoutPage = async (handoff: Handoff, id: string, payload: CheckoutPaylo
     return target;
   });
   const conflicts = targets.filter((file) => fs.existsSync(file));
-  if (handoff.dryRun) {
-    reportPlannedWrites(handoff, `page "${id}"`, targets, conflicts);
-    return;
-  }
-  if (!(await confirmOverwrite(handoff, conflicts))) {
-    Logger.warn(`Checkout of page "${id}" cancelled; no files were written.`);
-    return;
-  }
+  const destination = targets.map((target) => path.relative(handoff.workingPath, target)).join(', ');
+  // After the conflict check, so that a dry run covers the same checks as a real checkout.
+  if (handoff.dryRun) return { destination, plannedWrites: describePlannedWrites(handoff, targets, conflicts) };
+  if (!(await confirmOverwrite(handoff, id, conflicts))) return { destination, isCancelled: true };
   for (const file of payload.files) {
     await writeSourceFile(pagesRoot, file);
   }
-  Logger.success(
-    `Checked out page "${id}" into ${path.relative(handoff.workingPath, pagesRoot) || '.'} ` + `(${payload.files.length} markdown file(s)).`
-  );
+  return { destination };
 };
 
 /**
@@ -748,13 +743,12 @@ const checkoutSingle = async (
   id: string,
   client: RegistryClient,
   registryUrl: string
-): Promise<void> => {
+): Promise<CheckoutResult> => {
   const validId = kind === 'page' ? isSafeRelativePath(id) : isSafePathSegment(id);
   if (!validId) {
-    throw new CheckoutError(`Cannot checkout ${kind} with unsafe id "${id}".`);
+    throw new CheckoutError(`Cannot check out ${kind} with unsafe id "${id}".`);
   }
 
-  Logger.info(`Fetching ${kind} "${id}" from ${registryUrl}…`);
   let payload: CheckoutPayload;
   try {
     payload = await client.checkout(kind, id);
@@ -766,14 +760,13 @@ const checkoutSingle = async (
   }
 
   if (kind === 'page') {
-    await checkoutPage(handoff, id, payload);
-    return;
+    return checkoutPage(handoff, id, payload);
   }
 
   const target = await resolveTargetDir(handoff, kind, id, payload.sourceDir);
   const targetDir = target.dir;
   const relativeDir = path.relative(handoff.workingPath, targetDir) || '.';
-  const outsideCatalogWarning = `Add "${relativeDir}" to catalog.include, or the build will not load ${kind} "${id}".`;
+  const result: CheckoutResult = { destination: relativeDir, isOutsideCatalog: !target.isInCatalog };
   const format = resolveDeclarationFormat(handoff, targetDir);
   const declarationFileName = resolveDeclarationFileName(targetDir, id, format);
   const declarationPath = path.join(targetDir, declarationFileName);
@@ -789,35 +782,23 @@ const checkoutSingle = async (
   const declaration = synthesizeDeclaration(kind, payload.item, format);
   const plannedWrites = [...sourceTargets.map((entry) => entry.absolutePath), declarationPath];
   const conflicts = plannedWrites.filter((file) => fs.existsSync(file));
-  if (handoff.dryRun) {
-    reportPlannedWrites(handoff, `${kind} "${id}"`, plannedWrites, conflicts);
-    if (!target.isInCatalog) {
-      Logger.warn(`${relativeDir} is outside catalog.include. ${outsideCatalogWarning}`);
-    }
-    return;
-  }
-  if (!target.isInCatalog && !(await confirmLocation(handoff, kind, id, targetDir))) {
-    Logger.warn(`Checkout of ${kind} "${id}" cancelled; no files were written.`);
-    return;
-  }
-  if (!(await confirmOverwrite(handoff, conflicts))) {
-    Logger.warn(`Checkout of ${kind} "${id}" cancelled; no files were written.`);
-    return;
-  }
+  // After the conflict check, so that a dry run covers the same checks as a real checkout.
+  if (handoff.dryRun) return { ...result, plannedWrites: describePlannedWrites(handoff, plannedWrites, conflicts) };
+  if (!target.isInCatalog && !(await confirmLocation(handoff, kind, id, targetDir))) return { ...result, isCancelled: true };
+  if (!(await confirmOverwrite(handoff, id, conflicts))) return { ...result, isCancelled: true };
 
   await fs.ensureDir(targetDir);
-  const written: string[] = [];
   for (const { file } of sourceTargets) {
-    written.push(await writeSourceFile(targetDir, file));
+    await writeSourceFile(targetDir, file);
   }
-
   await fs.writeFile(declarationPath, declaration, 'utf8');
-  written.push(declarationPath);
+  return result;
+};
 
-  Logger.success(`Checked out ${kind} "${id}" into ${relativeDir} (${payload.files.length} source file(s) + ${declarationFileName}).`);
-  if (!target.isInCatalog) {
-    Logger.warn(outsideCatalogWarning);
-  }
+const warnOutsideCatalog = (results: CheckoutResult[]): void => {
+  const directories = results.filter((result) => result.isOutsideCatalog && !result.isCancelled).map((result) => result.destination);
+  if (directories.length === 0) return;
+  Logger.warn(['Add to catalog.include, or the build does not load:', ...directories].join('\n'));
 };
 
 /**
@@ -827,7 +808,17 @@ const checkoutSingle = async (
 export const checkoutEntity = async (handoff: Handoff, kind: TransferEntityKind, id: string): Promise<void> => {
   const connection = await resolveConnectionOrThrow(handoff);
   const client = createRegistryClient({ baseUrl: connection.url, accessToken: connection.accessToken });
-  await checkoutSingle(handoff, kind, id, client, connection.url);
+  const result = await checkoutSingle(handoff, kind, id, client, connection.url);
+  if (result.isCancelled) {
+    Logger.warn('Checkout cancelled. No files were written.');
+    return;
+  }
+  if (result.plannedWrites) {
+    Logger.success(`${id} would be checked out\n${result.plannedWrites.join('\n')}`);
+  } else {
+    Logger.success(`Checked out ${id} to ${result.destination}`);
+  }
+  warnOutsideCatalog([result]);
 };
 
 /** List the ids the registry publishes for one kind, naming the registry in a listing failure. */
@@ -847,8 +838,8 @@ const listPublishedIds = async (kind: TransferEntityKind, client: RegistryClient
  * Check out the given ids of one kind. The caller selects the ids, because a
  * catalog run resolves them across both entity lanes before any of them is written.
  *
- * A per-entity failure is collected and never aborts the rest. Failures are reported here, and the
- * count is returned so the caller raises one error for the whole run.
+ * A per-entity failure is collected and never aborts the rest. Failures are reported here, and their
+ * ids are returned so the caller raises one error for the whole run.
  */
 const checkoutSelected = async (
   handoff: Handoff,
@@ -856,26 +847,33 @@ const checkoutSelected = async (
   targets: string[],
   client: RegistryClient,
   registryUrl: string
-): Promise<number> => {
-  let checkedOut = 0;
-  const failed: { id: string; message: string }[] = [];
-  for (const id of targets) {
+): Promise<string[]> => {
+  const idWidth = Math.max(0, ...targets.map((id) => id.length));
+  const results: CheckoutResult[] = [];
+  const failures = new Map<string, string>();
+
+  logCheckoutHeading(handoff, kind, registryUrl);
+  for (const [index, id] of targets.entries()) {
+    const isLast = index === targets.length - 1;
     try {
-      await checkoutSingle(handoff, kind, id, client, registryUrl);
-      checkedOut += 1;
+      const result = await checkoutSingle(handoff, kind, id, client, registryUrl);
+      results.push(result);
+      Logger.listItem(`${id.padEnd(idWidth)}  ${chalk.gray(result.isCancelled ? 'cancelled' : result.destination)}`, {
+        status: result.isCancelled ? 'warning' : 'success',
+        isLast,
+        details: result.plannedWrites,
+      });
     } catch (error) {
-      failed.push({ id, message: error instanceof Error ? error.message : String(error) });
+      failures.set(id, error instanceof Error ? error.message : String(error));
+      Logger.listItem(id, { status: 'error', isLast });
     }
   }
 
-  Logger.success(
-    `${kind[0].toUpperCase()}${kind.slice(1)}s checkout complete — ${checkedOut} ${handoff.dryRun ? 'would be checked out' : 'checked out'}` +
-      `${failed.length ? `, ${failed.length} failed` : ''}.`
-  );
-  for (const failure of failed) {
-    Logger.error(`  - ${failure.id}: ${failure.message}`);
-  }
-  return failed.length;
+  warnOutsideCatalog(results);
+  logItemFailures(failures);
+  const cancelledCount = results.filter((result) => result.isCancelled).length;
+  logCheckoutSummary(handoff, results.length - cancelledCount, kind, cancelledCount);
+  return [...failures.keys()];
 };
 
 /**
@@ -897,14 +895,12 @@ export const checkoutEntities = async (handoff: Handoff, kind: TransferEntityKin
   }
 
   if (targets.length === 0) {
-    Logger.success(`No ${kind}s are published in the registry; nothing to checkout.`);
+    Logger.log(`No ${kind}s to check out`);
     return;
   }
 
   const failed = await checkoutSelected(handoff, kind, targets, client, connection.url);
-  if (failed > 0) {
-    throw new CheckoutError(`${failed} ${kind}(s) failed to checkout.`);
-  }
+  if (failed.length > 0) throw new CheckoutError(describeFailedItems(failed, kind, 'check out'));
 };
 
 /** The entity lanes a catalog run visits, in dependency order: a pattern composes components. */
@@ -949,15 +945,13 @@ export const checkoutCatalog = async (handoff: Handoff, ids?: string[]): Promise
 
   const selected = lanes.filter((lane) => lane.targets.length > 0);
   if (selected.length === 0) {
-    Logger.success('No catalog items are published in the registry; nothing to checkout.');
+    Logger.log('No catalog items to check out');
     return;
   }
 
-  let failed = 0;
+  const failed: string[] = [];
   for (const lane of selected) {
-    failed += await checkoutSelected(handoff, lane.kind, lane.targets, client, connection.url);
+    failed.push(...(await checkoutSelected(handoff, lane.kind, lane.targets, client, connection.url)));
   }
-  if (failed > 0) {
-    throw new CheckoutError(`${failed} catalog item(s) failed to checkout.`);
-  }
+  if (failed.length > 0) throw new CheckoutError(describeFailedItems(failed, 'catalog item', 'check out'));
 };

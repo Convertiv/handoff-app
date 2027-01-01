@@ -18,6 +18,17 @@ transformers/
 └── types.ts            # Transformer-level type definitions
 ```
 
+## Parallel builds
+
+`processComponents()` (`preview/component/builder.ts`) builds up to `build.concurrency` components at the same time (four by default).
+
+- React (CSF included) and Handlebars components build in the pool. Angular and Vue components build one at a time after it, because the workspace's compiler plugins are not known to be safe when builds overlap. `BUILDS_IN_PARALLEL` holds this choice for each renderer.
+- The pool is inside `processComponents()`. Do not run several `processComponents()` calls at the same time: each one rewrites `components.json` and the sources record.
+- `buildComponent()` returns its results. The code after the pool reads them in catalog order, so the summaries, the failure list and `shared.css` do not depend on which build ends first.
+- A run prints one summary line. With `listBuilt`, which `build` and the startup of `start` set, it also prints one line per component or pattern. A failed step calls `recordBuildError()` (`utils/build-errors.ts`). At the end, the run logs each error once with the components it affects. A preview plugin throws an error, or records it if its other previews can still build. `Logger.grouped()` keeps the warnings and debug output of one component together.
+- Spread `viteBaseConfig` into each Vite build. Its `logLevel` stops the progress that Vite writes straight to the terminal.
+- Run each Vite build through `withPreservedNodeEnv()` (`utils/node-env.ts`).
+
 ## Preview frame layout
 
 Each plugin passes its preview documents and render shell through `frameDocumentFor()` (`utils/frame-layout.ts`). A component of type `element` (the default) gets a style that centers its specimen in the frame, with 32px padding and a 100px minimum body height. Other types, such as `block`, keep the bare `<body>`, because a full-width block would shrink under the centering grid.

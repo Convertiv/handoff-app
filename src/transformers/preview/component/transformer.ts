@@ -9,6 +9,6 @@ export async function componentTransformer(handoff: Handoff) {
   // global build leaves no dangling reference.
   await buildMainJS(handoff);
   await buildMainCss(handoff);
-  const componentData = await processComponents(handoff, undefined, undefined, { failOnError: true });
+  const componentData = await processComponents(handoff, undefined, undefined, { failOnError: true, listBuilt: true });
   await writeComponentSummaryAPI(handoff, componentData);
 }

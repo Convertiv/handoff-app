@@ -8,11 +8,11 @@ import type { InlineConfig, Plugin } from 'vite';
 export interface BuildInputs {
   files: Set<string>;
   failed: boolean;
-  /** A workspace setup problem that failed the build. The caller reports each distinct one once per run. */
-  setupError?: string;
+  /** Why the build failed. `processComponents` logs these when the run ends. */
+  errors: { step: string; error: unknown }[];
 }
 
-export const createBuildInputs = (): BuildInputs => ({ files: new Set(), failed: false });
+export const createBuildInputs = (): BuildInputs => ({ files: new Set(), failed: false, errors: [] });
 
 /**
  * Records every file that a Vite build loaded, Sass partials included. The Vite CSS plugin registers
