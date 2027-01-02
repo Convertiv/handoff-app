@@ -10,11 +10,12 @@ import {
   type StoredRecord,
 } from '@handoff/screens/store';
 import { ScreenDataError } from '@handoff/screens/types';
+import { ensureHandoffDirectory } from '@handoff/utils/handoff-directory';
 
 /**
  * The workspace backing of collections: one JSON file per document at
- * `handoff/data/<owner kind>/<owner id>/<collection>/<id>.json`, for example
- * `handoff/data/screens/notes/items/abc.json`, so a developer can read, edit and commit the data.
+ * `.handoff/data/<owner kind>/<owner id>/<collection>/<id>.json`, for example
+ * `.handoff/data/screens/notes/items/abc.json`, so a developer can read, edit and commit the data.
  *
  * A file holds the document under `data` and its revision and timestamps beside it. A hand-written
  * file may leave the metadata out; it then reads as revision 1 at the current version.
@@ -23,7 +24,7 @@ import { ScreenDataError } from '@handoff/screens/types';
 const OWNER_DIRECTORIES: Record<DocumentOwnerKind, string> = { screen: 'screens' };
 
 const workingPath = (): string => path.resolve(process.env.HANDOFF_WORKING_PATH ?? process.cwd());
-const dataRoot = (): string => path.join(workingPath(), 'handoff', 'data');
+const dataRoot = (): string => path.join(workingPath(), '.handoff', 'data');
 
 // Each part becomes a path segment, so a name with a separator or `..` must never reach `path.join`.
 const segment = (value: string, what: string): string => {
@@ -131,6 +132,7 @@ export const workspaceCollectionsBackend: CollectionsBackend = {
         createdBy: null,
         updatedBy: null,
       };
+      ensureHandoffDirectory(workingPath());
       await fs.ensureDir(path.dirname(file));
       // Written to a temporary file and renamed, so a reader never sees half a document.
       const temporary = `${file}.${process.pid}.tmp`;

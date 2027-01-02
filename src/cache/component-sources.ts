@@ -1,5 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { ensureHandoffDirectory } from '../utils/handoff-directory';
 
 /**
  * The source files of each component: its declared files, everything they import, and the files that
@@ -65,6 +66,7 @@ export const recordComponentSources = async (workingPath: string, built: BuiltCo
 
   // A per-process name, because `publish` can build while `start` runs.
   const tempFile = `${file}.${process.pid}.tmp`;
+  ensureHandoffDirectory(workingPath);
   await fs.ensureDir(path.dirname(file));
   await fs.writeFile(tempFile, content);
   await fs.rename(tempFile, file);

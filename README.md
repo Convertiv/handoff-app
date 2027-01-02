@@ -129,16 +129,21 @@ npm run db:migrate  # registry database migrations
 ├─ patterns/
 ├─ pages/
 ├─ screens/        # screen code (`make:screen`)
-├─ handoff/data/   # documents that screens store; commit this directory
 ├─ exported/       # fetched tokens and assets; commit this directory
 ├─ public/api/     # generated docs API; gitignored
 ├─ out/            # build output; gitignored
 ├─ .vercel/        # `--package vercel` output; gitignored
-└─ .handoff/       # local Handoff state; gitignored
+└─ .handoff/
+   ├─ .gitignore   # written by Handoff; commit this file
+   ├─ data/        # documents that screens store; commit this directory
+   └─ …            # caches and the registry login; gitignored
 ```
 
-`handoff/` and `.handoff/` are different directories. Commit `handoff/`.
-Do not commit `.handoff/`.
+Handoff writes `.handoff/.gitignore`, which ignores everything in `.handoff/`
+except `data/`. Thus the documents that screens store are committed by default.
+To keep them on your machine only, add `.handoff/` to your own `.gitignore`. To
+remove the caches, run `npx handoff-app clean`. Do not delete `.handoff/`,
+because it holds the screen data.
 
 In a project that `init` creates, the working directory is the repository
 root. `HANDOFF_WORKING_PATH` sets a different working directory.
@@ -246,9 +251,9 @@ To add Handoff in the recommended subdirectory layout:
    npm run handoff:dev
    ```
 
-7. Add `handoff/public/api`, `handoff/out`, `handoff/.handoff`, and
-   `handoff/.vercel` to `.gitignore`. Commit `handoff/exported` if you fetch
-   from Figma.
+7. Add `handoff/public/api`, `handoff/out`, and `handoff/.vercel` to
+   `.gitignore`. Commit `handoff/exported` if you fetch from Figma. Commit
+   `handoff/.handoff`. It has its own `.gitignore` for the local files.
 
 > **Recipes:** [Subdirectory](RECIPES.md#handoff-in-a-subdirectory) ·
 > [Project root](RECIPES.md#handoff-in-the-project-root) ·
@@ -1311,7 +1316,7 @@ export type Note = DocumentOf<typeof notes>;
 ```
 
 - A workspace stores each document at
-  `handoff/data/screens/<screen>/<collection>/<id>.json`. You can read, edit
+  `.handoff/data/screens/<screen>/<collection>/<id>.json`. You can read, edit
   and commit these files. A screen cannot change this location.
 - A registry stores documents in the `documents` table. Migration `0010` adds
   it. A new screen or collection needs no migration.
@@ -1439,6 +1444,7 @@ export default defineScreenTools(({ collections, docs }) => {
 | `npm run checkout -- <kind\|all> [id...]` | Write published content into the workspace |
 | `npm run login -- [--profile <name>] --url <url>` | Authorize the CLI through the registry device flow |
 | `npm run logout -- [--profile <name>] [--all]` | Revoke and remove saved CLI credentials |
+| `npx handoff-app clean` | Remove the caches and the staged app; keep the screen data and logins |
 | `npx handoff-app validate:components` | Validate the catalog items |
 | `npx handoff-app make:component <name>` | Create a Handlebars catalog item |
 | `npx handoff-app make:page <name> [parent]` | Create a documentation page |

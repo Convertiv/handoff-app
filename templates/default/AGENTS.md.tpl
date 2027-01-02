@@ -28,7 +28,10 @@ npx handoff-app validate:components
   its `<id>.handoff.ts` declaration sit side by side.
 - `pages/`: Markdown documentation pages.
 - `exported/`: tokens fetched from Figma. Commit it.
-- `out/`, `public/api/`, `.handoff/`, `.vercel/`: generated. Do not edit or commit.
+- `.handoff/data/`: documents that screens store. Commit it, and
+  `.handoff/.gitignore`. The rest of `.handoff/` is local. Never delete the
+  directory; run `npx handoff-app clean` instead.
+- `out/`, `public/api/`, `.vercel/`: generated. Do not edit or commit.
 
 ## Rules
 

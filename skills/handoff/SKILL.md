@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Set up and work with Handoff (npm package `handoff-app` 2.3), the design system runtime. Covers creating a new Handoff project, cataloging the components of an existing React, Vue or Angular app, connecting a coding agent to the Handoff MCP endpoint, and publishing to a Handoff registry. Use when someone says "add Handoff to this repo", "document my components in Handoff", "set up a design system with Handoff", "connect Handoff MCP", or "publish to our Handoff registry".
+description: Set up and work with Handoff (npm package `handoff-app` 2.3), the design system runtime. Covers creating a new Handoff project, cataloging the components of an existing React, Vue or Angular app, upgrading a project to a newer version, connecting a coding agent to the Handoff MCP endpoint, and publishing to a Handoff registry. Use when someone says "add Handoff to this repo", "document my components in Handoff", "set up a design system with Handoff", "upgrade Handoff", "connect Handoff MCP", or "publish to our Handoff registry".
 ---
 
 # Handoff
@@ -19,7 +19,8 @@ https://www.handoff.com/skills/handoff/SKILL.md.
 - This skill is for the 2.3 line. Until `2.3.0` is the `latest` tag, install
   the `next` tag: `npm install handoff-app@next`. After that, `^2.3.0`.
 - Check the installed version with `npx handoff-app --version`. If it is
-  below 2.3, upgrade before you follow a recipe. The 1.x declaration format
+  below 2.3, follow [recipes/upgrade.md](recipes/upgrade.md) before another
+  recipe. The 1.x declaration format
   (`title`, `previews`, `should_do`, `entries.template`) is not used here.
 
 ## Pick a recipe
@@ -27,6 +28,7 @@ https://www.handoff.com/skills/handoff/SKILL.md.
 | Situation | Recipe |
 | --- | --- |
 | No app yet; start a design system project | [recipes/new-project.md](recipes/new-project.md) |
+| Existing Handoff project on an older version | [recipes/upgrade.md](recipes/upgrade.md) |
 | Existing React app (Vite, Next.js, CRA) | [recipes/adopt-react.md](recipes/adopt-react.md) |
 | Existing Vue 3 app (see its status note) | [recipes/adopt-vue.md](recipes/adopt-vue.md) |
 | Existing Angular 19+ app | [recipes/adopt-angular.md](recipes/adopt-angular.md) |
@@ -86,12 +88,8 @@ export const Default = { args: { title: 'Spring league opens soon' } } satisfies
   `ERESOLVE ... peer typescript@">=5.6 <7"`, and a forced install crashes in
   `react-docgen-typescript`. Pin the app to `typescript@~5.9` with the user's
   approval.
-- **A single plain `.css` stylesheet fails the build** in 2.3.0-1 with
-  `"rollupOptions.input" should not include CSS files`. It hits `entries.scss`
-  pointing at a `.css` file, and a component whose imports load exactly one
-  `.css` file. Work around it with a `.scss` wrapper (see the React recipe).
-  The fix is Convertiv/handoff-app#275; drop the wrappers once a release with
-  it ships.
+- Never delete `.handoff/`. It holds the documents that screens store and the
+  registry login. To remove the caches, run `npx handoff-app clean`.
 - Keep the trailing slash on the MCP URL: `/api/mcp/`. `/api/mcp` answers 308.
 - Without a `tsconfig.json` in the working directory, every property table is
   empty and the log says `TypeScript config not found`.
@@ -107,4 +105,4 @@ export const Default = { args: { title: 'Spring league opens soon' } } satisfies
 ## Report when you finish
 
 Say what you documented, what you skipped and why, which items needed a
-`render` wrapper or a `.scss` wrapper, and the exact build and verify output.
+`render` wrapper, and the exact build and verify output.

@@ -4,6 +4,7 @@ import path from 'path';
 import Handoff from '../index';
 import { implementationToSkip } from '../catalog/implementation';
 import { collectModuleInputs } from '../transformers/utils/build';
+import { ensureHandoffDirectory } from '../utils/handoff-directory';
 import { Logger } from '../utils/logger';
 import { isPathInside, normalizePathForCompare } from '../utils/path';
 import { BuildInputs } from './build-inputs';
@@ -110,6 +111,7 @@ export async function saveBuildCache(handoff: Handoff, cache: BuildCache): Promi
   const tempPath = `${cachePath}.tmp`;
 
   try {
+    ensureHandoffDirectory(handoff.workingPath);
     await fs.ensureDir(cacheDir);
     await fs.writeJson(tempPath, cache, { spaces: 2 });
     await fs.rename(tempPath, cachePath);

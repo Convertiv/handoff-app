@@ -43,8 +43,8 @@ Neither entry point loads the CLI.
 - Storage is keyed by owner kind, owner id, collection and document id (`CollectionScope`). Screens
   are the `screen` owner kind; the app sets it, and a screen cannot choose its location. A new
   feature that stores documents adds an owner kind to `DocumentOwnerKind` instead of a new store.
-- Backings: files at `handoff/data/<owner kind>/<owner id>/<collection>/<id>.json` in a workspace,
-  such as `handoff/data/screens/notes/items/abc.json` (`src/app/lib/screens/workspace-backend.ts`),
+- Backings: files at `.handoff/data/<owner kind>/<owner id>/<collection>/<id>.json` in a workspace,
+  such as `.handoff/data/screens/notes/items/abc.json` (`src/app/lib/screens/workspace-backend.ts`),
   and the `documents` table in a registry (`src/registry/screen-documents`). Screens never reach
   either one directly.
 - Collection names and document ids are lowercase: a registry tells `Abc` from `abc`, but the

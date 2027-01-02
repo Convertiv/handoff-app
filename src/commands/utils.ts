@@ -1,4 +1,6 @@
 import chalk from 'chalk';
+import fs from 'fs-extra';
+import path from 'path';
 import { Argv } from 'yargs';
 import Handoff, { HandoffOptions } from '../';
 import { HandoffBuildError } from '../app-builder';
@@ -6,6 +8,7 @@ import { loadProfileEnv, resolveProfileSelection } from '../config';
 import { ComponentBuildError } from '../transformers/preview/component/builder';
 import { PatternBuildError } from '../transformers/preview/pattern/builder';
 import { REGISTRY_ENTITY_KINDS } from '../registry/content-kinds';
+import { ensureHandoffDirectory, findDataIgnoreRule, getHandoffDirectory } from '../utils/handoff-directory';
 import { Logger } from '../utils/logger';
 import { getPackageVersion } from '../utils/version';
 import { SharedArgs } from './types';
@@ -48,6 +51,19 @@ export const createHandoff = (args: SharedArgs, options: Pick<HandoffOptions, 'p
     skipBuild: args.build === false,
     ...options,
   });
+
+/**
+ * Says when Git ignores the documents that screens store. That is a valid choice, so it is not a warning.
+ * The ignore rules in `.handoff` are written first, so removing the reported rule never exposes the saved logins.
+ */
+export const reportIgnoredScreenData = async (handoff: Handoff): Promise<void> => {
+  ensureHandoffDirectory(handoff.workingPath);
+  const dataPath = path.join(getHandoffDirectory(handoff.workingPath), 'data');
+  const hasDocuments =
+    fs.existsSync(dataPath) && fs.readdirSync(dataPath, { recursive: true }).some((file) => String(file).endsWith('.json'));
+  const rule = hasDocuments ? await findDataIgnoreRule(handoff.workingPath) : null;
+  if (rule) Logger.info(`Screen data in .handoff/data is not committed (ignored by ${rule}).`);
+};
 
 /**
  * Run a build command. Expected failures, such as an invalid target or components that failed to

@@ -47,9 +47,9 @@ app's own dependency tree.
    @import '../src/styles/base';
    ```
 
-   Import a plain `.css` file **without** its extension, so Sass inlines it.
-   Do not point `entries.scss` at a `.css` file (see Traps in SKILL.md). If the
-   app has no shared stylesheet, leave `entries` out.
+   In this file, import a plain `.css` file **without** its extension, so Sass
+   inlines it. If the app has one shared `.css` file, `entries.scss` can point
+   at it directly. If the app has no shared stylesheet, leave `entries` out.
 
 5. Write `handoff/tsconfig.json` so Handoff can make the property tables:
 
@@ -60,8 +60,9 @@ app's own dependency tree.
    Extend the config that holds the app's `compilerOptions`:
    `tsconfig.app.json` in a Vite app, `tsconfig.json` otherwise.
 
-6. Add `handoff/public/api`, `handoff/out`, `handoff/.handoff` and
-   `handoff/.vercel` to `.gitignore`.
+6. Add `handoff/public/api`, `handoff/out` and `handoff/.vercel` to
+   `.gitignore`. `handoff/.handoff` has its own `.gitignore`, which ignores all
+   local files and keeps the screen documents in `data/`.
 
 ## Phase 1: inventory (changes nothing)
 
@@ -103,10 +104,6 @@ For each `document` row, add `<id>.handoff.ts` beside the component. Use
   } satisfies HeroPreview;
   ```
 
-- **Single-stylesheet components (until #275 ships).** If the component's
-  import chain loads exactly one plain `.css` file, add `<id>.handoff.scss`
-  beside it containing `@import './<file-without-.css>';` and add
-  `entries: { scss: './<id>.handoff.scss' }` to the declaration.
 
 ## Verify
 
@@ -121,5 +118,4 @@ npm run handoff:build
   the cache skipped.
 - Finish with `npm run handoff:dev`, open `http://localhost:3000/system/`, and
   confirm each component shows in its group with a styled, rendering preview.
-  No styling usually means a missing import in `main.scss` or the
-  single-stylesheet case.
+  No styling usually means a missing import in `main.scss`.

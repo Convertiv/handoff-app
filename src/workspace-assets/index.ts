@@ -7,6 +7,7 @@ import { zipAssets } from '../pipeline/archive';
 import { writeAssets, writeSvgSprite } from '../pipeline/documentation';
 import { getAPIPath } from '../transformers/preview/component/api';
 import { formatCount } from '../utils/duration';
+import { ensureHandoffDirectory } from '../utils/handoff-directory';
 import { Logger } from '../utils/logger';
 import { resolveIconifySvg } from './iconify';
 import {
@@ -36,6 +37,7 @@ const readSvg = async (entry: WorkspaceAssetEntry, handoff: Handoff): Promise<st
     if (!fs.existsSync(entry.file)) throw new Error(`SVG file not found: ${entry.file}`);
     return (await fs.readFile(entry.file, 'utf8')).trim();
   }
+  ensureHandoffDirectory(handoff.workingPath);
   return resolveIconifySvg(entry.iconify!, {
     workingPath: handoff.workingPath,
     cacheDir: path.resolve(handoff.workingPath, '.handoff', '.cache', 'iconify'),
