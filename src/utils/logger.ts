@@ -126,6 +126,11 @@ export class Logger {
     return this.debugMode || this.severityThreshold === 0;
   }
 
+  /** Whether output can use more than plain lines. Debug output cannot, because it has a prefix on every line. */
+  static isInteractive(): boolean {
+    return Boolean(process.stdout.isTTY) && process.env.TERM !== 'dumb' && !this.isDebug();
+  }
+
   /** Message severities: debug=0, info-tier=1, warn=2, error=3 */
   private static shouldEmit(severity: 0 | 1 | 2 | 3): boolean {
     return severity >= this.severityThreshold;
@@ -168,7 +173,7 @@ export class Logger {
    */
   static progress(message: string): () => void {
     if (!this.scopeEnabled('handoff') || !this.shouldEmit(1)) return () => {};
-    if (!process.stdout.isTTY || process.env.TERM === 'dumb' || this.isDebug() || this.activeSpinner) {
+    if (!this.isInteractive() || this.activeSpinner) {
       this.log(`${message}…`);
       return () => {};
     }
