@@ -41,7 +41,7 @@ const command: CommandModule<{}, BuildArgs> = {
   },
   handler: async (args: BuildArgs) => {
     const target = args.target ?? DEFAULT_BUILD_TARGET;
-    logHeader(args, args.package ? `${target}, ${args.package}` : target);
+    logHeader(args);
     const handoff = createHandoff(args);
     await runBuildCommand(() => handoff.build(target, args.skipComponents ?? false, args.package));
   },

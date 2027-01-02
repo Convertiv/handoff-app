@@ -29,14 +29,31 @@ export type RegistryTargetKind = (typeof REGISTRY_TARGET_KINDS)[number];
 export const COMPAT_TARGET_KINDS = [...REGISTRY_ENTITY_KINDS, 'all'] as const;
 export type CompatTargetKind = (typeof COMPAT_TARGET_KINDS)[number];
 
+/** The logo mark beside the name and version. Its left shape keeps the terminal's text color, to suit dark and light themes. */
+const formatMark = (name: string, version: string): string => {
+  const blue = chalk.hex('#0372E1');
+  // With 16 colors, chalk turns the brand pink into white.
+  const pink = chalk.level === 1 ? chalk.magentaBright : chalk.hex('#D496F1');
+  return [
+    ` ▜███ ${blue('▟██▙')}`,
+    `  ▀▜█ ${blue('▜██▛')}   ${name}`,
+    `  ▄▟█ ${pink('██▙▖')}   ${chalk.gray(version)}`,
+    ` ▟███ ${pink('████')}`,
+  ].join('\n');
+};
+
 /**
- * Prints the first line of `start`, `dev` and `build`. Call it before the config loads, so that config
- * warnings come after it. The profile env file is loaded first because it can set the log level.
+ * Prints the header of `start`, `dev` and `build`: the logo mark in a color terminal, one line elsewhere.
+ * Call it before the config loads, so that config warnings come after it. The profile env file is loaded
+ * first because it can set the log level.
  */
-export const logHeader = (args: SharedArgs, detail?: string): void => {
+export const logHeader = (args: SharedArgs): void => {
   loadProfileEnv(resolveProfileSelection(args.profile)?.name);
   Logger.init({ debug: args.debug });
-  Logger.log(`${chalk.bold('Handoff')} ${getPackageVersion()}${detail ? ` · ${detail}` : ''}`);
+  const name = chalk.bold('Handoff');
+  const version = getPackageVersion();
+  if (Logger.isInteractive() && chalk.level > 0) Logger.log(`\n${formatMark(name, version)}`);
+  else Logger.log(`${name} ${version}`);
   Logger.log('');
 };
 
