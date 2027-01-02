@@ -2,6 +2,7 @@ import buildCommand from './build';
 import buildAppCommand from './build/app';
 import buildComponentsCommand from './build/components';
 import checkoutCommand from './checkout';
+import cleanCommand from './clean';
 import dbMigrateCommand from './db/migrate';
 import devCommand from './dev';
 import ejectConfigCommand from './eject/config';
@@ -27,6 +28,7 @@ export const commands = [
   buildAppCommand,
   buildComponentsCommand,
   checkoutCommand,
+  cleanCommand,
   dbMigrateCommand,
   devCommand,
   ejectConfigCommand,

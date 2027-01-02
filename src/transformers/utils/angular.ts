@@ -2,6 +2,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import type * as TS from 'typescript';
 import type { PluginOption } from 'vite';
+import { ensureHandoffDirectory } from '../../utils/handoff-directory';
 import { toSlotMetadata } from '../docgen';
 import type { SlotMetadata } from '../preview/component';
 import { importResolved, resolveModule } from './build';
@@ -95,7 +96,10 @@ export const writeCompilationTsconfig = (handoff: HandoffContext, componentId: s
   const file = path.resolve(handoff.workingPath, '.handoff', '.cache', 'angular', `${componentId}.tsconfig.json`);
   const content = `${JSON.stringify(config, null, 2)}\n`;
   // An unchanged file keeps its timestamp, so nothing that watches the cache reacts to a rebuild.
-  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== content) fs.outputFileSync(file, content);
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== content) {
+    ensureHandoffDirectory(handoff.workingPath);
+    fs.outputFileSync(file, content);
+  }
   return file;
 };
 

@@ -7,6 +7,7 @@ Yargs command definitions for the handoff-app CLI. Each subdirectory maps to a C
 ```
 commands/
 ├── build/        # build:app, build:components
+├── clean/        # clean (removes caches and the staged app)
 ├── dev/          # dev (bare Next.js dev server)
 ├── eject/        # eject:config, eject:pages, eject:skill, eject:theme
 ├── fetch/        # fetch (Figma data pipeline)

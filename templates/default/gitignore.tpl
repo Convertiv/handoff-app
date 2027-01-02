@@ -12,7 +12,6 @@ public/api
 # Environment
 .env
 .env.*
-.handoff/
 
 # Local configuration profile
 handoff.config.local.ts

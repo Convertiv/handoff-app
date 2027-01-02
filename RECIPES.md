@@ -1418,7 +1418,7 @@ can add components too.
 
 5. Run `npm run start` and open `/screens/showcase`. Create a showcase with the
    menu in the toolbar. In a workspace, the documents are in
-   `handoff/data/screens/showcase/showcases/`.
+   `.handoff/data/screens/showcase/showcases/`.
 
 6. For a registry, run `npm run db:migrate` once, so the database has the
    `documents` table. Then build and deploy the registry as usual.

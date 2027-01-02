@@ -158,6 +158,17 @@ Builds the catalog items without the documentation application. A name builds
 only that item. The command exits with code 1 if a component does not build or
 its declaration does not load.
 
+### clean
+
+```bash
+handoff-app clean
+```
+
+Removes the caches in `.handoff/` and the staged application of this project.
+It keeps the screen data, the saved logins, `public/api`, `exported/`, and
+`out/`. The next build builds every component again. Stop `start` and `dev`
+before you run it.
+
 ### validate:components
 
 ```bash

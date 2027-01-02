@@ -32,7 +32,7 @@ workspace, and coding agents get more help to find and use Handoff.
 ### Screen data and tools
 
 * Added collections. A collection stores JSON documents that match its JSON
-  Schema. A workspace stores them as files in `handoff/data/screens/`, and a
+  Schema. A workspace stores them as files in `.handoff/data/screens/`, and a
   registry stores them in the `documents` table.
 * Collections have versioned schemas. Older documents upgrade through
   `migrate` steps when they are read.
@@ -80,6 +80,7 @@ workspace, and coding agents get more help to find and use Handoff.
 * `checkout` prompts to overwrite tokens and assets default to No.
 * A config change in `start` rebuilds only the components it affects. When the
   config file is deleted, the last loaded config stays in use.
+* Added the `clean` command. It removes the build cache and the staged app.
 * Element previews have padding inside the frame. Removed the page background
   toggle.
 * The Vercel registry build no longer bundles the Next.js build cache.
@@ -88,7 +89,14 @@ workspace, and coding agents get more help to find and use Handoff.
 
 * Run `db:migrate` on the registry database. It adds the `documents` table and
   the anonymous MCP rate limits.
-* Commit `handoff/data/`. It holds the documents that screens store.
+* Screens store their documents in `.handoff/data/`. New projects commit this
+  directory by default. An existing project can keep `.handoff/` in its
+  `.gitignore`: screens work the same, but their documents stay on your
+  machine. To commit them instead:
+  1. Run `npm run start` once, and make sure that `.handoff/.gitignore` exists.
+     It keeps the registry login and the caches out of Git.
+  2. Remove `.handoff/` from your own `.gitignore`.
+  3. Commit `.handoff/.gitignore` and `.handoff/data/`.
 * A pattern with no usable components now fails `build` and `publish`.
 * Build hooks can run for several components at once. If a hook keeps state
   between calls, set `build.concurrency` to 1.

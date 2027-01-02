@@ -1,5 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { ensureHandoffDirectory, getHandoffDirectory } from '../../utils/handoff-directory';
 
 /** Credentials issued to this workspace by one registry. */
 export interface CliAuth {
@@ -12,7 +13,6 @@ export interface CliAuth {
 /** Name a login is saved under when no profile is selected. */
 export const DEFAULT_LOGIN_PROFILE = 'default';
 
-const AUTH_DIRECTORY = '.handoff';
 const AUTH_FILE = 'cli-auth.json';
 
 /** The credential file: one login per profile name, so a workspace can hold several registries. */
@@ -64,7 +64,7 @@ export const assertRegistryOriginUrl = (baseUrl: string, candidate: string): str
   return url.toString();
 };
 
-export const cliAuthFilePath = (workingPath: string): string => path.resolve(workingPath, AUTH_DIRECTORY, AUTH_FILE);
+export const cliAuthFilePath = (workingPath: string): string => path.join(getHandoffDirectory(workingPath), AUTH_FILE);
 
 /** An invalid or partial entry reads as no login, so one bad entry cannot hide the others. */
 const toCliAuth = (value: unknown): CliAuth | null => {
@@ -128,7 +128,7 @@ const writeCliLogins = async (workingPath: string, logins: Record<string, CliAut
   const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   const value: CliAuthFile = { logins };
 
-  await fs.ensureDir(directory, 0o700);
+  ensureHandoffDirectory(workingPath);
   try {
     await fs.chmod(directory, 0o700);
   } catch {
