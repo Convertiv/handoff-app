@@ -21,6 +21,7 @@ import publishCommand from './publish';
 import { pushCommands } from './push';
 import scaffoldCommand from './scaffold';
 import startCommand from './start';
+import upgradeCatalogCommand from './upgrade/catalog';
 import validateComponentsCommand from './validate/components';
 
 export const commands = [
@@ -47,5 +48,6 @@ export const commands = [
   ...pushCommands,
   scaffoldCommand,
   startCommand,
+  upgradeCatalogCommand,
   validateComponentsCommand,
 ];
